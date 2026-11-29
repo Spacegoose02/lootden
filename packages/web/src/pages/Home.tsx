@@ -128,7 +128,8 @@ export function Home() {
   const storeReady = desktop ? (store.games ?? []).filter((g) => store.installed.has(storeKey(g))).sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? "") || a.title.localeCompare(b.title)) : [];
   const launchers = [...new Set([...(installed.length ? ["LootDen"] : []), ...storeReady.map((g) => g.store)])];
   // Library rows first, with the extras slotted between them so the page alternates.
-  const blocks: ReactNode[] = [];
+  // Continue playing leads them all, so the games someone is in the middle of are the first thing they see.
+  const blocks: ReactNode[] = [row(take("continue"))];
   if (installed.length || storeReady.length)
     blocks.push(
       <section className="row row-installed" key="installed">
@@ -167,7 +168,6 @@ export function Home() {
       </section>,
     );
   blocks.push(<GameOfTheDay key="gotd" />);
-  blocks.push(row(take("continue")));
   const together = take("together")?.games ?? [];
   if (together.length)
     blocks.push(
