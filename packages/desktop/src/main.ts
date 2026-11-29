@@ -137,6 +137,13 @@ import {
   greenlightState,
   installGreenlight,
   removeGreenlight,
+  cleanAppName,
+  cleanCustomApps,
+  customAppCommand,
+  findLaunchers,
+  newCustomApp,
+  probeThisPc,
+  type FoundLauncher,
 } from "@lootden/client";
 import {
   ARCADE_PLATFORM,
@@ -3277,6 +3284,100 @@ function registerIpc(): void {
   });
 
   /** Starts (or installs) a store game through its launcher. Only store launcher links open. */
+  // ---- The Library's Apps: game launchers found here, and programs added by hand ----------
+
+  /** Found launchers, looked for again at most once a minute. */
+  let launchersSeen: { at: number; list: Promise<FoundLauncher[]> } | null = null;
+  const foundLaunchers = (fresh = false) => {
+    if (fresh || !launchersSeen || Date.now() - launchersSeen.at > 60_000) launchersSeen = { at: Date.now(), list: probeThisPc().then(findLaunchers).catch(() => []) };
+    return launchersSeen.list;
+  };
+  const appIcons = new Map<string, string | null>();
+  const iconOf = async (file: string | null): Promise<string | null> => {
+    if (!file) return null;
+    if (!appIcons.has(file)) {
+      const icon = await app.getFileIcon(file, { size: "large" }).then((i) => (i.isEmpty() ? null : i.toDataURL()), () => null);
+      appIcons.set(file, icon);
+    }
+    return appIcons.get(file) ?? null;
+  };
+  const appSettings = () => {
+    const a = settings.get().apps;
+    return { custom: cleanCustomApps(a?.custom), hidden: Array.isArray(a?.hidden) ? a.hidden.filter((h): h is string => typeof h === "string") : [] };
+  };
+  const appsView = async (fresh = false) => {
+    const { custom, hidden } = appSettings();
+    const launchers = await foundLaunchers(fresh);
+    return [
+      ...(await Promise.all(launchers.map(async (l) => ({ id: `launcher:${l.id}`, name: l.name, kind: "launcher" as const, icon: await iconOf(l.exe), hidden: hidden.includes(`launcher:${l.id}`) })))),
+      ...(await Promise.all(custom.map(async (c) => ({ id: c.id, name: c.name, kind: "custom" as const, path: c.path, icon: await iconOf(c.path), missing: !existsSync(c.path), hidden: hidden.includes(c.id) })))),
+    ];
+  };
+  const saveApps = (patch: Partial<ReturnType<typeof appSettings>>) => settings.update({ apps: { ...appSettings(), ...patch } });
+  const startDetached = (cmd: string, args: string[], cwd?: string) =>
+    new Promise<void>((resolve, reject) => {
+      const child = spawn(cmd, args, { cwd, detached: true, stdio: "ignore", windowsHide: false });
+      child.once("error", reject);
+      child.once("spawn", () => {
+        child.unref();
+        resolve();
+      });
+    });
+
+  ipcMain.handle("gm:apps", async (e, fresh?: boolean) => {
+    fromServer(e);
+    return appsView(fresh === true);
+  });
+  /** Adding an app only takes a file picked in the file picker here, never a path from the page. */
+  ipcMain.handle("gm:addApp", async (e) => {
+    fromServer(e);
+    const filters = process.platform === "win32" ? [{ name: "Programs and shortcuts", extensions: ["exe", "lnk", "url", "bat", "cmd"] }, { name: "All files", extensions: ["*"] }] : [];
+    const r = await dialog.showOpenDialog(win!, { title: "Add an app to the Library", properties: ["openFile"], filters });
+    const file = r.canceled ? null : r.filePaths[0];
+    if (file) {
+      const { custom } = appSettings();
+      if (!custom.some((c) => c.path.toLowerCase() === file.toLowerCase())) saveApps({ custom: [...custom, newCustomApp(file)] });
+    }
+    return appsView();
+  });
+  ipcMain.handle("gm:editApp", async (e, id: unknown, patch: { name?: unknown; hidden?: unknown } = {}) => {
+    fromServer(e);
+    if (typeof id !== "string") throw new Error("No such app");
+    const cur = appSettings();
+    const name = cleanAppName(patch?.name);
+    const custom = name ? cur.custom.map((c) => (c.id === id ? { ...c, name } : c)) : cur.custom;
+    const hidden = typeof patch?.hidden === "boolean" ? (patch.hidden ? [...new Set([...cur.hidden, id])] : cur.hidden.filter((h) => h !== id)) : cur.hidden;
+    saveApps({ custom, hidden });
+    return appsView();
+  });
+  ipcMain.handle("gm:removeApp", async (e, id: unknown) => {
+    fromServer(e);
+    const cur = appSettings();
+    saveApps({ custom: cur.custom.filter((c) => c.id !== id), hidden: cur.hidden.filter((h) => h !== id) });
+    return appsView();
+  });
+  /** Starts an app by its id: the page never names a program to run. */
+  ipcMain.handle("gm:launchApp", async (e, id: unknown) => {
+    fromServer(e);
+    if (typeof id !== "string") throw new Error("No such app");
+    if (id.startsWith("launcher:")) {
+      const l = (await foundLaunchers()).find((x) => `launcher:${x.id}` === id);
+      if (!l) throw new Error("That launcher isn't on this PC any more");
+      // Game launchers start games, so they keep to today's play time like games do.
+      const today = await todaysAllowance(await clientOrOffline());
+      if (today && !today.canPlay) throw new Error(today.reason ?? "No play time left today");
+      await startDetached(l.command.cmd, l.command.args, l.exe ? path.dirname(l.exe) : undefined);
+      return;
+    }
+    const c = appSettings().custom.find((x) => x.id === id);
+    if (!c) throw new Error("No such app");
+    if (!existsSync(c.path)) throw new Error(`${c.name} isn't at ${c.path} any more`);
+    const command = customAppCommand(c);
+    if (command) return startDetached(command.cmd, command.args, path.dirname(c.path));
+    const failed = await shell.openPath(c.path);
+    if (failed) throw new Error(failed);
+  });
+
   ipcMain.handle("gm:launchStore", async (e, url: string) => {
     fromServer(e);
     if (typeof url !== "string" || !isStoreLaunchUrl(url)) throw new Error("That isn't a store launcher link");

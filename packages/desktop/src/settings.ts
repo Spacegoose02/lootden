@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Bookmark, BrowserPolicy, KeptAllowance, SearchEngine } from "@lootden/client";
+import type { Bookmark, BrowserPolicy, CustomApp, KeptAllowance, SearchEngine } from "@lootden/client";
 import type { GlobalLaunchScripts, LaunchProfile, StreamFit } from "@lootden/shared";
 
 export interface DesktopSettings {
@@ -91,6 +91,8 @@ export interface DesktopSettings {
   linuxRunner?: { default: string; games: Record<string, string> };
   /** Add to Steam: which Steam account's library LootDen's games go in (its userdata id). */
   steamUser?: string;
+  /** The Library's Apps on this PC: programs added by hand, and apps (found launchers or added ones) hidden from the list. */
+  apps?: { custom: CustomApp[]; hidden: string[] };
 }
 
 export function defaultSettings(): DesktopSettings {

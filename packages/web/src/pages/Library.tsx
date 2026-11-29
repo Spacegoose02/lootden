@@ -5,6 +5,7 @@ import { api } from "../api";
 import { useLive } from "../live";
 import { desktop } from "../desktop";
 import { InstalledGames } from "../components/InstalledGames";
+import { LibraryApps } from "../components/LibraryApps";
 import { StoreSection } from "../components/StoreGames";
 import { useStoreGames } from "../components/StoreGameCard";
 import { GameCollection, useViewPrefs, ViewPicker } from "../components/LibraryLayout";
@@ -46,6 +47,8 @@ export function Library() {
             ["shelves", "Shelves"],
             ["family", "Family"],
             ["stats", "Stats"],
+            // Launchers and the person's own apps live on the PC, so only the app has them.
+            ...(desktop?.apps ? ([["apps", "Apps"]] as const) : []),
           ] as const
         ).map(([t, label]) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => go(t)}>
@@ -53,7 +56,7 @@ export function Library() {
           </button>
         ))}
       </div>
-      {tab === "installed" ? <InstalledGames /> : tab === "backlog" ? <Backlog /> : tab === "shelves" ? <ShelvesTab /> : tab === "family" ? <FamilyRecap /> : tab === "stats" ? <Stats /> : <AllGames />}
+      {tab === "installed" ? <InstalledGames /> : tab === "backlog" ? <Backlog /> : tab === "shelves" ? <ShelvesTab /> : tab === "family" ? <FamilyRecap /> : tab === "stats" ? <Stats /> : tab === "apps" ? <LibraryApps /> : <AllGames />}
     </>
   );
 }
