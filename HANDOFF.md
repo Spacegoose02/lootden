@@ -866,3 +866,11 @@ Flatpaks on Linux. The Xbox app is a Store app, so it starts through
 (`apps`). The page only ever passes an app's id: `gm:addApp` takes a file from the native file
 picker and `gm:launchApp` looks the program up here, so the server can't name a program to run.
 Starting a launcher keeps to today's play time like a game; added apps don't.
+
+## On LootDen server filter (0.45.1)
+
+The Library's Show toggle (beside Select…) has a third option, **On LootDen server**: only the
+games the LootDen server hosts, with the other stores' sections left out. It is the same filter
+as the Library picker's "LootDen only" (`source=lootden`), so the two stay in step; Everything
+and On this PC clear it again. The toggle now also shows when other stores are linked even if
+nothing is installed yet.
