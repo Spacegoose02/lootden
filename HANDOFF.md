@@ -847,3 +847,15 @@ toolbar, a pointer on the page (left stick, A clicks, right stick scrolls), and 
 for cloud gaming (Menu; View + Menu comes back). Opened from the Browser menu item (desktop app,
 not kids), the tray, the "Web browser" jump list task (`--browser`), and, in handheld mode or when
 chosen in Profile, links from LootDen's pages.
+
+## Apps in the Library (0.45.0)
+
+The Library has an **Apps** tab in the desktop app: the game launchers found on this PC plus
+programs the person adds by hand (Claude, Discord, OBS). Nothing else installed on the PC is
+listed. Detection is `packages/client/src/apps.ts` (`findLaunchers`): known install paths, Windows'
+Uninstall keys, Steam's `SteamExe` and the Riot Client's installs file on Windows; the PATH and
+Flatpaks on Linux. The Xbox app is a Store app, so it starts through
+`explorer.exe shell:AppsFolder\…`. Added apps and hidden ones are per PC in the settings file
+(`apps`). The page only ever passes an app's id: `gm:addApp` takes a file from the native file
+picker and `gm:launchApp` looks the program up here, so the server can't name a program to run.
+Starting a launcher keeps to today's play time like a game; added apps don't.

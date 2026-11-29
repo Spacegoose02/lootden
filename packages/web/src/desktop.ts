@@ -458,6 +458,12 @@ export interface DesktopBridge {
   /** The Android app opens Moonlight and answers { opened: "moonlight" }: the player picks the PC and game there. */
   streamGame?(host: string, title: string): Promise<void | { opened?: string }>;
   addStoreFolder?(): Promise<StoreScanSettings>;
+  /** The Library's Apps on this PC: game launchers found here and apps added by hand (apps from 0.45). */
+  apps?(fresh?: boolean): Promise<LibraryApp[]>;
+  addApp?(): Promise<LibraryApp[]>;
+  editApp?(id: string, patch: { name?: string; hidden?: boolean }): Promise<LibraryApp[]>;
+  removeApp?(id: string): Promise<LibraryApp[]>;
+  launchApp?(id: string): Promise<void>;
   /** Disc/installer games: install once on this PC and upload the result. Missing in older apps. */
   prepare?(gameId: string): Promise<GameDetailLike | null>;
   uploadFolder?(gameId: string): Promise<GameDetailLike | null>;
@@ -642,6 +648,19 @@ export function useDesktopGame(gameId: string) {
   }, [gameId]);
 
   return { installed, loose, progress, refresh, setProgress };
+}
+
+/** One of the Library's Apps: a game launcher found on this PC, or an app added by hand. */
+export interface LibraryApp {
+  id: string;
+  name: string;
+  kind: "launcher" | "custom";
+  /** The program's icon as a data: URL, when it has one. */
+  icon: string | null;
+  hidden: boolean;
+  /** Added apps: the file, and whether it's gone. */
+  path?: string;
+  missing?: boolean;
 }
 
 /** Which launchers the desktop app looks in for store games, and the folders picked on this PC. */

@@ -5516,3 +5516,67 @@ html[data-lootden-frame] .lightbox {
   width: 60px;
   height: 60px;
 }
+
+/* ---------- Library, Apps -------------------------------------------------- */
+.library-apps h3 {
+  margin: 1.2rem 0 0.6rem;
+}
+.app-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.9rem;
+}
+.app-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.app-launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 140px;
+  padding: 1rem 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: inherit;
+  text-align: center;
+}
+.app-launch:hover:not(:disabled),
+.app-launch:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+.app-launch img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+.app-initial {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+.app-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.app-tile.hidden-app .app-launch,
+.app-tile.missing .app-launch {
+  opacity: 0.5;
+}
+.app-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  justify-content: center;
+}
