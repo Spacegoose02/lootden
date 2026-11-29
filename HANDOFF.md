@@ -77,6 +77,13 @@ the main window's `show`, `restore` and `focus`: it invalidates the page now and
 and 1200 ms, and the first delayed pass also calls `capturePage()`, which makes Chromium draw a
 page it still treats as hidden.
 
+## Continue playing first on home (0.44.10)
+
+`pages/Home.tsx` puts the server's `continue` section (games this person played lately, newest
+first) at the top of the home rows, above Ready to play / Installed, the Xbox shelf and Game of
+the day. The resume banner and the top cards (play time, now playing, game night) still sit above
+the rows. No server change: the row still only shows once someone has played a LootDen game.
+
 ## Arcade games through TeknoParrot
 
 Platform `arcade` (folders `arcade`, `teknoparrot`; `runner: "teknoparrot"`, `emulator: null`
