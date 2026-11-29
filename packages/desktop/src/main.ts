@@ -3634,6 +3634,21 @@ function onSignInPages(): boolean {
   return !!origin() && /^https?:\/\//.test(current) && !current.startsWith(origin() + "/");
 }
 
+let mainRepaints: NodeJS.Timeout[] = [];
+
+/** Has LootDen's page draw a fresh frame, now and again once the window has settled on screen. */
+function repaintMain(): void {
+  const draw = (wake: boolean) => {
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    win.webContents.invalidate();
+    // Capturing a frame makes Chromium treat a page it still thinks is hidden as shown and draw it.
+    if (wake) void win.webContents.capturePage().catch(() => {});
+  };
+  draw(false);
+  for (const t of mainRepaints) clearTimeout(t);
+  mainRepaints = [150, 500, 1200].map((ms, i) => setTimeout(() => draw(i === 0), ms));
+}
+
 async function createWindow(): Promise<void> {
   const s = settings.get();
   win = new BrowserWindow({
@@ -3696,6 +3711,12 @@ async function createWindow(): Promise<void> {
       if (browser?.isOpen && !browser.parked && !overlayOpen && win && !win.isDestroyed()) win.hide();
     });
   });
+  // LootDen's window spends the browser's time hidden, and Windows (the Xbox full screen
+  // experience above all) can show it again without the page drawing a new frame: a blank grey
+  // window in front while the task switcher's thumbnail looks fine. Have it draw on the way back.
+  win.on("show", repaintMain);
+  win.on("restore", repaintMain);
+  win.on("focus", repaintMain);
   // Zoom is kept per page load, and the server's address can change.
   win.webContents.on("did-finish-load", () => win?.webContents.setZoomFactor(handheldActive(settings.get()) ? HANDHELD_ZOOM : 1));
   win.on("enter-full-screen", sendFrame);

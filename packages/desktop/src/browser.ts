@@ -256,8 +256,11 @@ export class WebBrowser {
       this.parkedAway = false;
       const m = this.deps.mainWindow();
       if (m && !m.isDestroyed()) {
+        if (m.isMinimized()) m.restore();
         m.show();
         m.focus();
+        // Hidden the whole time the browser was open: make sure it draws now it's back in front.
+        m.webContents.invalidate();
       }
     });
     // LootDen hides behind it, so its own controller navigation doesn't act on the same presses.
