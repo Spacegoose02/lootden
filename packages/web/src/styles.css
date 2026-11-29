@@ -2749,6 +2749,15 @@ label.field {
   background: var(--good, #59ff9a);
   box-shadow: 0 0 6px var(--good, #59ff9a);
 }
+/* The LootDen server: a small rack, two stacked bars in the accent colour. */
+.server-glyph {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.55em;
+  border-radius: 2px;
+  background: linear-gradient(var(--accent, #59ff9a) 0 40%, transparent 40% 60%, var(--accent, #59ff9a) 60%);
+  box-shadow: 0 0 6px var(--accent, #59ff9a);
+}
 /* Launchers: each one's own colour, so a mixed Installed shelf reads at a glance. */
 .launcher-pill {
   display: inline-flex;

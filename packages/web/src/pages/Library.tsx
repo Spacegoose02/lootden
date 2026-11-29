@@ -127,6 +127,18 @@ function AllGames() {
     setParams(next, { replace: true });
   };
 
+  // The Show toggle: everything, what's on this PC, or only what the LootDen server hosts (no other stores).
+  // "On LootDen server" is the Library picker's "LootDen only", so the two stay in step.
+  const show = onlyInstalled ? "pc" : source === "lootden" ? "server" : "all";
+  const setShow = (to: "all" | "pc" | "server") => {
+    const next = new URLSearchParams(params);
+    if (to === "pc") next.set("installed", "true");
+    else next.delete("installed");
+    if (to === "server") next.set("source", "lootden");
+    else if (source === "lootden") next.delete("source");
+    setParams(next, { replace: true });
+  };
+
   useEffect(() => {
     api.genres(system === "all" ? undefined : system).then(setGenres, () => {});
   }, [system]);
@@ -271,13 +283,16 @@ function AllGames() {
         <button className={selecting ? "secondary active" : "ghost"} aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>
           {selecting ? "Stop selecting" : "Select…"}
         </button>
-        {(installedIds.size > 0 || store.installed.size > 0) && (
+        {(installedIds.size > 0 || store.installed.size > 0 || storeNames.length > 0) && (
           <div className="segmented pill-toggle" role="radiogroup" aria-label="Show">
-            <button role="radio" aria-checked={!onlyInstalled} className={onlyInstalled ? "" : "active"} onClick={() => set("installed", "")}>
+            <button role="radio" aria-checked={show === "all"} className={show === "all" ? "active" : ""} onClick={() => setShow("all")}>
               Everything
             </button>
-            <button role="radio" aria-checked={onlyInstalled} className={onlyInstalled ? "active" : ""} onClick={() => set("installed", "true")}>
+            <button role="radio" aria-checked={show === "pc"} className={show === "pc" ? "active" : ""} onClick={() => setShow("pc")}>
               <span className="installed-glyph" aria-hidden="true" /> {desktop ? "On this PC" : "Installed"}
+            </button>
+            <button role="radio" aria-checked={show === "server"} className={show === "server" ? "active" : ""} onClick={() => setShow("server")}>
+              <span className="server-glyph" aria-hidden="true" /> On LootDen server
             </button>
           </div>
         )}
