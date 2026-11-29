@@ -68,6 +68,15 @@ losing its tabs. The toolbar's **▦ Library** button now parks the browser
 library as it is). While parked, `reveal()` and the main window's `show` handler leave LootDen
 in front. Picking Browser in LootDen's menu (`open()`) unparks it with the same tabs.
 
+## Grey screen after the browser (0.44.9)
+
+LootDen's window is hidden while the browser is open. Showing it again (closing the browser,
+the Library button, the Xbox full screen experience switching apps) could leave it a blank grey
+window even though the task switcher's thumbnail drew fine. `repaintMain()` in `main.ts` runs on
+the main window's `show`, `restore` and `focus`: it invalidates the page now and after 150, 500
+and 1200 ms, and the first delayed pass also calls `capturePage()`, which makes Chromium draw a
+page it still treats as hidden.
+
 ## Arcade games through TeknoParrot
 
 Platform `arcade` (folders `arcade`, `teknoparrot`; `runner: "teknoparrot"`, `emulator: null`
