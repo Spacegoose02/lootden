@@ -874,3 +874,12 @@ games the LootDen server hosts, with the other stores' sections left out. It is 
 as the Library picker's "LootDen only" (`source=lootden`), so the two stay in step; Everything
 and On this PC clear it again. The toggle now also shows when other stores are linked even if
 nothing is installed yet.
+
+## Upload to server from the game page (0.45.2)
+
+Admins get an **Upload to server** button on an installed PC game's page in the desktop app. It
+replaces the library copy with this PC's newer copy through the same ticketed refresh as the
+Updates page's "Newer copies on your PCs" panel; the old copy and the updates it supersedes move
+to `.replaced` and DLC stays. `POST /api/games/:id/refresh` takes an optional admin-given
+`version`, which must still be newer than the library copy and at least as new as its newest
+update. See `docs/LIBRARY.md`.
