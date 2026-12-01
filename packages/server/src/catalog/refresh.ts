@@ -62,19 +62,34 @@ export class LibraryRefresh {
     return [...this.jobs.values()].sort((a, b) => b.at - a.at).map(({ at: _a, ...j }) => j);
   }
 
-  /** Admin: ask a PC to upload its copy of a game. */
-  start(gameId: string, device: string, from: string): RefreshJob {
+  /**
+   * Admin: ask a PC to upload its copy of a game. With `version`, the admin says which version
+   * that copy is, for a copy LootDen can't tell is newer (updated outside LootDen, with an exe
+   * that isn't numbered like the releases): the PC needn't have reported it.
+   */
+  start(gameId: string, device: string, from: string, version?: string | null): RefreshJob {
     this.expire();
     const game = this.library.get(gameId, false);
     if (!game) throw new Error("No such game");
+    if (game.kind !== "game" || game.platform !== PC_PLATFORM) throw new Error("Only PC games can be refreshed from a PC");
     const busy = [...this.jobs.values()].find((j) => j.gameId === gameId && (j.state === "waiting" || j.state === "uploading"));
     if (busy) throw new Error(`${busy.device} is already uploading ${game.title}`);
-    const copy = this.presence.copiesByPc().find((p) => p.device === device)?.copies.find((c) => c.gameId === gameId);
-    if (!copy) throw new Error(`${device} doesn't have ${game.title} installed`);
-    if (!newer(copy.version, game)) throw new Error(`${device}'s copy (v${copy.version}) isn't newer than the library's`);
+    let to: string;
+    const said = version?.trim().replace(/^v(?=\d)/i, "").slice(0, 40);
+    if (said) {
+      if (!/\d/.test(said)) throw new Error("Give the version this PC's copy is at, like 1.4");
+      if (game.version && compareVersion(said, game.version) <= 0) throw new Error(`v${said} isn't newer than the library's v${game.version}`);
+      if (game.latestVersion && compareVersion(said, game.latestVersion) < 0) throw new Error(`v${said} is older than the newest update the library has (v${game.latestVersion})`);
+      to = said;
+    } else {
+      const copy = this.presence.copiesByPc().find((p) => p.device === device)?.copies.find((c) => c.gameId === gameId);
+      if (!copy) throw new Error(`${device} doesn't have ${game.title} installed`);
+      if (!newer(copy.version, game)) throw new Error(`${device}'s copy (v${copy.version}) isn't newer than the library's`);
+      to = copy.version;
+    }
     const ticket = randomBytes(24).toString("base64url");
-    this.presence.send(device, from, { kind: "refresh-copy", gameId, title: game.title, version: copy.version, ticket });
-    const job = { ticket, gameId, title: game.title, device, version: copy.version, state: "waiting" as const, message: null, startedAt: new Date(this.clock()).toISOString(), newGameId: null, at: this.clock() };
+    this.presence.send(device, from, { kind: "refresh-copy", gameId, title: game.title, version: to, ticket });
+    const job = { ticket, gameId, title: game.title, device, version: to, state: "waiting" as const, message: null, startedAt: new Date(this.clock()).toISOString(), newGameId: null, at: this.clock() };
     this.jobs.set(ticket, job);
     this.onChange();
     const { at: _a, ...out } = job;

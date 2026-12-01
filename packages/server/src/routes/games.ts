@@ -320,10 +320,11 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Ask a PC to zip its copy of the game and upload it as the library copy. */
-  app.post<{ Params: { id: string }; Body: { device?: string } }>("/api/games/:id/refresh", async (req) => {
+  app.post<{ Params: { id: string }; Body: { device?: string; version?: string } }>("/api/games/:id/refresh", async (req) => {
     const p = requireAdmin(req);
+    const version = typeof req.body?.version === "string" ? req.body.version : null;
     try {
-      return ctx.libraryRefresh.start(req.params.id, String(req.body?.device ?? ""), p.user?.displayName ?? "An admin");
+      return ctx.libraryRefresh.start(req.params.id, String(req.body?.device ?? ""), p.user?.displayName ?? "An admin", version);
     } catch (err) {
       throw new HttpProblem(400, (err as Error).message);
     }

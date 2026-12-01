@@ -8,6 +8,7 @@ import { GameJobStatus, useGameJob } from "./BackgroundJobs";
 import { VerifyFiles } from "./DownloadQueue";
 import { GameRunner } from "./LinuxSteam";
 import { LaunchOptionsPanel, PlayWithButtons, useLaunchOptions } from "./LaunchOptions";
+import { UploadToServer } from "./UploadToServer";
 
 /** Install / play / uninstall panel shown inside the desktop app. */
 export function DesktopInstall({ game, autoFocus }: { game: GameDetail; autoFocus: boolean }) {
@@ -191,6 +192,8 @@ export function DesktopInstall({ game, autoFocus }: { game: GameDetail; autoFocu
   if (installed) {
     // An admin who just ran an installer can put the installed game on the server for everyone.
     const canUpload = me?.role === "admin" && !!game.needsSetup && !!installed.installedDir && !!bridge.uploadInstalled;
+    // An admin whose copy is newer than the library's (an update applied here, or the game updated itself) can make it the library copy.
+    const canRefresh = me?.role === "admin" && !canUpload && pcGame && game.platform === "pc" && game.kind === "game" && !androidApp;
     return (
       <div className="install panel">
         <div className="inline">
@@ -250,6 +253,7 @@ export function DesktopInstall({ game, autoFocus }: { game: GameDetail; autoFocu
             The server still has the installer. Uploading this installed copy means everyone after you gets a ready-to-play download.
           </p>
         )}
+        {canRefresh && <UploadToServer game={game} installed={installed} disabled={busy || running || !!job} />}
         <GameJobStatus job={job} last={lastMessage} />
         {androidHint && <p className="muted small">{androidHint}</p>}
         <p className="muted small">
