@@ -123,6 +123,12 @@ request carries a one-time ticket for that game. Once it's in:
 
 A PC that's playing the game says so and does nothing; ask again once it's closed.
 
+The same refresh is on an installed game's page in the desktop app: admins get **Upload to
+server**, with the version this PC's copy is at filled in when LootDen knows it. Type the version
+yourself when LootDen can't tell the copy is newer, say the game updated itself and its exe
+carries the engine's version rather than the release's. It has to be newer than the library
+copy and at least as new as its newest update.
+
 Imports from the download tools keep "Update" or "DLC" in the name, so they land on the
 Updates page instead of replacing the game.
 

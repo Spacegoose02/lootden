@@ -86,6 +86,35 @@ describe("refreshing the library copy from a PC", () => {
     await app.close();
   });
 
+  it("takes the admin's word for the version when the PC can't tell its copy is newer", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "gm-refresh-said-"));
+    await mkdir(path.join(dir, "Above the Snow (v1.3) (2026)"));
+    await writeFile(path.join(dir, "Above the Snow (v1.3) (2026)", "Above the Snow.exe"), Buffer.alloc(1000));
+    const { app, ctx } = await makeApp(dir, { apiToken: "svc" });
+    const admin = { authorization: "Bearer svc" };
+    const snow = ctx.library.list({})[0]!;
+    assert.equal(snow.version, "1.3");
+    const player = await ctx.users.create({ username: "p3", password: "password1" });
+    const asPlayer = { authorization: `Bearer ${ctx.auth.createApiToken(player.id, "t").token}` };
+    // The game updated itself, but its exe carries the engine's version: LootDen still reads 1.3.
+    const beat = () => app.inject({ method: "POST", url: "/api/me/presence", headers: asPlayer, payload: { device: "DEN-PC", playing: [], pc: { copies: [{ gameId: snow.id, version: "1.3" }] } } });
+    await beat();
+    assert.deepEqual((await app.inject({ url: "/api/library/refresh", headers: admin })).json().candidates, []);
+    const ask = (version: string, device = "DEN-PC") => app.inject({ method: "POST", url: `/api/games/${snow.id}/refresh`, headers: admin, payload: { device, version } });
+    assert.equal((await ask("1.4", "NOWHERE-PC")).statusCode, 400, "an unknown PC");
+    assert.match((await ask("1.3")).json().message ?? (await ask("1.3")).body, /isn't newer/);
+    assert.equal((await ask("latest")).statusCode, 400);
+    assert.equal((await app.inject({ method: "POST", url: `/api/games/${snow.id}/refresh`, headers: asPlayer, payload: { device: "DEN-PC", version: "1.4" } })).statusCode, 403);
+    const start = await ask("v1.4");
+    assert.equal(start.statusCode, 200, start.body);
+    assert.equal(start.json().version, "1.4");
+    const cmd = ((await beat()).json().commands as PcCommand[]).find((c) => c.kind === "refresh-copy");
+    assert.ok(cmd && cmd.kind === "refresh-copy");
+    assert.equal(cmd.version, "1.4");
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
   it("records a PC that couldn't do it", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "gm-refresh-fail-"));
     await mkdir(path.join(dir, "Hades v1.0"));
