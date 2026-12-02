@@ -245,7 +245,7 @@ export function InstalledGames() {
     <>
       {/* An Xbox console game streams from the console, so it gets Play remotely, not the store's launcher. */}
       {isRemotePlayGame(g.addon) ? (
-        <RemotePlayButtons launchUrl={l.launchUrl ?? g.launchUrl} title={g.title} small onError={setError} />
+        <RemotePlayButtons launchUrl={l.launchUrl ?? g.launchUrl} title={g.title} game={g} small onError={setError} />
       ) : l.launchUrl || g.launchUrl ? (
         <button className="primary small" onClick={() => launchStoreGame(g, l).catch((e) => setError(bridgeError(e)))} title={`Starts it through ${g.store}`}>
           ▶ Play
