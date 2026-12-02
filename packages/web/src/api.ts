@@ -114,7 +114,8 @@ export interface Me {
 
 export interface HomeData {
   featured: Array<GameSummary & { backgroundUrl: string | null; blurb: string | null }>;
-  sections: Array<{ id: string; title: string; games: GameSummary[] }>;
+  /** Continue playing's games also carry when they were last played (newer servers). */
+  sections: Array<{ id: string; title: string; games: Array<GameSummary & { lastPlayedAt?: string }> }>;
   /** The PC game this person played last, to pick up where they left off. Missing from older servers. */
   resume?: (GameSummary & { backgroundUrl: string | null; blurb: string | null; playtimeSeconds: number; lastPlayedAt: string }) | null;
 }
@@ -840,6 +841,10 @@ export const api = {
   addonSignIn: (start: string) => call<{ url: string }>("POST", start),
   setAddonEnabled: (id: string, enabled: boolean) => call<AddonView[]>("PUT", `/api/addons/${id}`, { enabled }),
   storeGames: (addon?: string) => call<StoreGame[]>("GET", `/api/store-games${addon ? `?addon=${encodeURIComponent(addon)}` : ""}`),
+  /** Store games this person started from LootDen, last played first. */
+  storePlays: () => call<Array<{ addon: string; externalId: string; title: string | null; playedAt: string }>>("GET", "/api/store-games/plays"),
+  /** Notes that a store game was just started from LootDen, for Continue playing. */
+  storePlayed: (addon: string, id: string, title?: string) => call<{ playedAt: string }>("POST", `${storeGamePath(addon, id)}/played`, { title: title ?? null }),
   /** Titles and covers this person set on store games, for ones only found on this PC. */
   storeGamesCustom: () => call<Array<{ addon: string; externalId: string; title: string | null; coverUrl: string | null }>>("GET", "/api/store-games/custom"),
   storeGame: (addon: string, id: string, title = "") => call<StoreGameDetail>("GET", `${storeGamePath(addon, id)}${titleQuery(title)}`),

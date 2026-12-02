@@ -123,7 +123,10 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext) {
       const installedGames = games(installed.map((s) => s.gameId));
       if (installedGames.length) sections.push({ id: "installed", title: "Installed", games: installedGames.slice(0, 100) });
       const played = mine.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt!.localeCompare(a.lastPlayedAt!));
-      add("continue", "Continue playing", games(played.map((s) => s.gameId)));
+      // Each carries when it was last played, so the page can slot store and Xbox games in between.
+      const lastAt = new Map<string, string>();
+      for (const s of played) if (!lastAt.has(s.gameId)) lastAt.set(s.gameId, s.lastPlayedAt!);
+      add("continue", "Continue playing", games(played.map((s) => s.gameId)).map((g) => ({ ...g, lastPlayedAt: lastAt.get(g.id) })));
       // The game played last leads the page, with its play time across this person's devices.
       const last = played.map((s) => byId.get(s.gameId)).find((g) => g && g.platform === PC_PLATFORM);
       if (last) {

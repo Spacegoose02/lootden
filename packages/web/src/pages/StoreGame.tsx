@@ -100,7 +100,7 @@ export function StoreGame() {
           {info?.summary && <p className="summary">{info.summary}</p>}
           {!info && <p className="muted">No details found for this title yet. Use Edit to pick the right game.</p>}
           <div className="inline wrap">
-            {remote && <RemotePlayButtons launchUrl={local?.launchUrl ?? game.launchUrl} title={game.title} onError={setError} />}
+            {remote && <RemotePlayButtons launchUrl={local?.launchUrl ?? game.launchUrl} title={game.title} game={game} onError={setError} />}
             {!remote && launch && (
               <button className="primary" onClick={() => launchStoreGame(game, local ?? undefined, install).catch((e) => setError(bridgeError(e)))}>
                 {ready ? "▶ Play" : install ? `Install with ${game.store}` : `Open in ${game.store}`}

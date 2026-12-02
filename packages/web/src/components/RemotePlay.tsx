@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { XBOX_CONSOLE_ADDON, xboxRemotePlayUrl, type LocalStoreGame } from "@lootden/shared";
 import { bridgeError, desktop, type GreenlightState, type RemotePlayApp, type XboxConsoleInfo, type XboxRemoteStatus } from "../desktop";
+import { api } from "../api";
 
 /** Whether a store game plays by streaming it from the person's own Xbox console. */
 export const isRemotePlayGame = (addon: string) => addon === XBOX_CONSOLE_ADDON;
@@ -45,12 +46,29 @@ export function useXboxStatus(): [XboxRemoteStatus | null, (s: XboxRemoteStatus)
 }
 
 /** Play remotely, with Xbox's page and Greenlight beside it when they're there. */
-export function RemotePlayButtons({ launchUrl, title, small, onError }: { launchUrl: string | null | undefined; title?: string; small?: boolean; onError?: (message: string) => void }) {
+export function RemotePlayButtons({
+  launchUrl,
+  title,
+  game,
+  small,
+  onError,
+}: {
+  launchUrl: string | null | undefined;
+  title?: string;
+  /** The console game, so starting it puts it in Continue playing. */
+  game?: { addon: string; externalId: string; title: string };
+  small?: boolean;
+  onError?: (message: string) => void;
+}) {
   const [green, setGreen] = useState<GreenlightState | null>(null);
   const [xbox] = useXboxStatus();
   useEffect(() => void desktop?.greenlight?.().then(setGreen, () => {}), []);
   const size = small ? "small " : "";
-  const go = (app?: RemotePlayApp) => () => startRemotePlay(launchUrl, app, title).catch((e) => onError?.(bridgeError(e)));
+  const go = (app?: RemotePlayApp) => () =>
+    startRemotePlay(launchUrl, app, title).then(
+      () => game && void api.storePlayed(game.addon, game.externalId, game.title).catch(() => {}),
+      (e) => onError?.(bridgeError(e)),
+    );
   const own = !!xbox?.signedIn;
   return (
     <>

@@ -140,6 +140,32 @@ describe("store games: pages, covers and a person's changes", () => {
   });
 });
 
+describe("store games started from LootDen", () => {
+  it("count as their last play, for that person only, and keep games only a PC knows", async () => {
+    const { app, ctx } = await makeApp(root, {}, { fetchImpl: steamStore, addons: [fakeSteam], resolveHost: async () => ["93.184.216.34"] });
+    const sam = await signIn(app, ctx, "sam");
+    const kim = await signIn(app, ctx, "kim");
+    for (const who of [sam, kim]) await app.inject({ method: "PUT", url: "/api/addons/steam/account", headers: who, payload: { config: { key: "k" } } });
+    const portal = async (who: typeof sam) => ((await app.inject({ url: "/api/store-games", headers: who })).json() as Array<{ externalId: string; lastPlayedAt: string | null }>).find((g) => g.externalId === "620")!;
+    assert.equal((await portal(sam)).lastPlayedAt, null);
+
+    const played = await app.inject({ method: "POST", url: "/api/store-games/steam/620/played", headers: sam, payload: { title: "Portal 2" } });
+    assert.equal(played.statusCode, 200);
+    const at = played.json().playedAt as string;
+    assert.equal((await portal(sam)).lastPlayedAt, at);
+    assert.equal((await portal(kim)).lastPlayedAt, null);
+
+    // An Xbox console game only the app lists: the server keeps the play so the home page can order it.
+    await app.inject({ method: "POST", url: "/api/store-games/xbox-console/9NBLGGH4R315/played", headers: sam, payload: { title: "Forza Horizon 5" } });
+    const plays = (await app.inject({ url: "/api/store-games/plays", headers: sam })).json() as Array<{ addon: string; externalId: string; title: string }>;
+    assert.deepEqual(plays.map((p) => `${p.addon}:${p.externalId}:${p.title}`).sort(), ["steam:620:Portal 2", "xbox-console:9NBLGGH4R315:Forza Horizon 5"]);
+    assert.deepEqual((await app.inject({ url: "/api/store-games/plays", headers: kim })).json(), []);
+
+    assert.equal((await app.inject({ method: "POST", url: "/api/store-games/Not%20A%20Store/1/played", headers: sam })).statusCode, 404);
+    assert.equal((await app.inject({ method: "POST", url: "/api/store-games/steam/620/played" })).statusCode, 401);
+  });
+});
+
 describe("store accounts' secrets", () => {
   it("encrypts them, and encrypts ones saved before encryption came in", async () => {
     const vault = Vault.fromSecret("test key");
