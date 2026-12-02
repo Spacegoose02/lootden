@@ -889,4 +889,4 @@ update. See `docs/LIBRARY.md`.
 Xbox console games on the Installed tab now get a working **Play** button that opens remote play
 on the console (#189). Store games, Xbox console games included, now show up in the Home page's
 **Continue playing** row: store plays are recorded around the whole launch, so a remote-played
-Xbox game counts too (#190).
+Xbox game counts too (#190), and so does **Play remotely** on the Installed tab (#191).
