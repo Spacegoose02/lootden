@@ -118,15 +118,29 @@ jobs:
           name: playnite
           path: LootDen-playnite.zip
 
+  # LootDen Home: lets Xbox mode use LootDen as its home app (xbox-home/README.md).
+  xbox-home:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./xbox-home/build.ps1 -Version ($env:GITHUB_REF_NAME -replace '^v', '')
+        env:
+          LOOTDEN_HOME_PFX: ${{ secrets.LOOTDEN_HOME_PFX }}
+          LOOTDEN_HOME_PFX_PASSWORD: ${{ secrets.LOOTDEN_HOME_PFX_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xbox-home
+          path: xbox-home/release/LootDen-XboxHome-*.zip
+
   release:
-    needs: [desktop, android, playnite]
+    needs: [desktop, android, playnite, xbox-home]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         # Skip the docker build record; one folder per artifact so merges do not race.
         with:
           path: dist
-          pattern: "{desktop-*,android,playnite}"
+          pattern: "{desktop-*,android,playnite,xbox-home}"
       # The desktop apps check updates against this before installing them (updater.ts).
       # A block scalar, because in a plain one the "  #" in the sed below starts a YAML comment.
       - run: |
