@@ -5,7 +5,7 @@ import { api, formatPlaytime, storeGamePath } from "../api";
 import { bridgeError, desktop } from "../desktop";
 import { Cover } from "./Cover";
 import { InstalledPill } from "./LibraryLayout";
-import { consoleStoreGames, isRemotePlayGame, RemotePlayButtons } from "./RemotePlay";
+import { consoleStoreGames, isRemotePlayGame, RemotePlayButtons, startRemotePlay } from "./RemotePlay";
 
 export const storeKey = (g: { addon: string; externalId: string }) => `${g.addon}:${g.externalId}`;
 
@@ -28,6 +28,8 @@ export function storeInstallUrl(g: StoreGame): string | null {
  */
 export async function launchStoreGame(g: StoreGame, local?: LocalStoreGame, install = false, actionId?: string): Promise<void> {
   const url = local?.launchUrl ?? (install ? storeInstallUrl(g) : g.launchUrl);
+  // An Xbox console game isn't on this PC: its link is remote play, which no store launcher opens.
+  if (isRemotePlayGame(g.addon)) return startRemotePlay(url, undefined, g.title);
   if (!url) return;
   if (!desktop?.launchStore) return void (window.location.href = url);
   // Installed here with launch options (or steps every game runs): the app runs them around the game.

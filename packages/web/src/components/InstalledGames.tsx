@@ -6,6 +6,7 @@ import { bridgeError, desktop, type InstalledGame } from "../desktop";
 import { Cover } from "./Cover";
 import { useViewPrefs } from "./LibraryLayout";
 import { launchStoreGame, storeGameLink, storeKey, useStoreGames } from "./StoreGameCard";
+import { isRemotePlayGame, RemotePlayButtons } from "./RemotePlay";
 
 /** One installed game: the server's entry joined with this PC's copy and this person's play history. */
 interface Entry {
@@ -242,7 +243,10 @@ export function InstalledGames() {
   };
   const storeActions = (g: StoreGame, l: LocalStoreGame) => (
     <>
-      {l.launchUrl || g.launchUrl ? (
+      {/* An Xbox console game streams from the console, so it gets Play remotely, not the store's launcher. */}
+      {isRemotePlayGame(g.addon) ? (
+        <RemotePlayButtons launchUrl={l.launchUrl ?? g.launchUrl} title={g.title} small onError={setError} />
+      ) : l.launchUrl || g.launchUrl ? (
         <button className="primary small" onClick={() => launchStoreGame(g, l).catch((e) => setError(bridgeError(e)))} title={`Starts it through ${g.store}`}>
           ▶ Play
         </button>
