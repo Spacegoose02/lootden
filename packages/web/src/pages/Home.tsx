@@ -129,7 +129,30 @@ export function Home() {
   const launchers = [...new Set([...(installed.length ? ["LootDen"] : []), ...storeReady.map((g) => g.store)])];
   // Library rows first, with the extras slotted between them so the page alternates.
   // Continue playing leads them all, so the games someone is in the middle of are the first thing they see.
-  const blocks: ReactNode[] = [row(take("continue"))];
+  // Store and Xbox console games join in by when they were last played, whether started from
+  // LootDen (the server keeps that) or seen by the store's own sync.
+  const continued = take("continue")?.games ?? [];
+  const playedAt = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
+  const storeContinue = (store.games ?? []).filter((g) => g.lastPlayedAt);
+  const resumeItems = [
+    ...continued.map((g) => ({ at: playedAt(g.lastPlayedAt), key: g.id, node: <GameCard key={g.id} game={g} /> })),
+    ...storeContinue.map((g) => ({
+      at: playedAt(g.lastPlayedAt),
+      key: storeKey(g),
+      node: <StoreGameCard key={storeKey(g)} game={g} local={store.installed.get(storeKey(g))} scanned={store.scanned} />,
+    })),
+  ]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 20);
+  const inContinue = new Set(resumeItems.map((i) => i.key));
+  const blocks: ReactNode[] = [];
+  if (resumeItems.length)
+    blocks.push(
+      <section className="row" key="continue">
+        <h2>{t("Continue playing")}</h2>
+        <div className="row-track">{resumeItems.map((i) => i.node)}</div>
+      </section>,
+    );
   if (installed.length || storeReady.length)
     blocks.push(
       <section className="row row-installed" key="installed">
@@ -188,7 +211,8 @@ export function Home() {
     );
   blocks.push(<WeekStrip key="week" />);
   blocks.push(<HomeShelves key="shelves" />);
-  if (storeRecent.length)
+  const storeRecentRest = storeRecent.filter((g) => !inContinue.has(storeKey(g)));
+  if (storeRecentRest.length)
     blocks.push(
       <section className="row" key="stores">
         <div className="row-head">
@@ -198,7 +222,7 @@ export function Home() {
           </Link>
         </div>
         <div className="row-track">
-          {storeRecent.map((g) => (
+          {storeRecentRest.map((g) => (
             <StoreGameCard key={storeKey(g)} game={g} local={store.installed.get(storeKey(g))} scanned={store.scanned} />
           ))}
         </div>

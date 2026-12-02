@@ -33,10 +33,11 @@ export async function launchStoreGame(g: StoreGame, local?: LocalStoreGame, inst
   // Installed here with launch options (or steps every game runs): the app runs them around the game.
   if (local && !install && desktop.playStore && desktop.launchOptions && g.addon !== ROBLOX_ADDON) {
     const opts = await desktop.launchOptions(`store:${g.addon}:${g.externalId}`).catch(() => null);
-    if (opts && (opts.profile || opts.global.before.length || opts.global.after.length)) return desktop.playStore(g.addon, g.externalId, url, actionId);
+    if (opts && (opts.profile || opts.global.before.length || opts.global.after.length)) return desktop.playStore(g.addon, g.externalId, url, actionId).then(() => storePlayed(g));
   }
   try {
     await desktop.launchStore(url);
+    if (!install) storePlayed(g);
   } catch (e) {
     // Apps from before 0.22.0 don't know Roblox links yet: say how to fix it instead of the bare refusal.
     if (g.addon === ROBLOX_ADDON && /isn't a store launcher link/.test(String((e as Error)?.message ?? e))) {
@@ -45,6 +46,11 @@ export async function launchStoreGame(g: StoreGame, local?: LocalStoreGame, inst
     }
     throw e;
   }
+}
+
+/** Puts a store game at the front of Continue playing. Best effort: a failure doesn't stop the game. */
+export function storePlayed(g: { addon: string; externalId: string; title: string }): void {
+  void api.storePlayed(g.addon, g.externalId, g.title).catch(() => {});
 }
 
 /**
@@ -57,6 +63,8 @@ export function useStoreGames(enabled = true) {
   /** This PC's launchers have been looked at, so a game missing from them isn't installed here. */
   const [scanned, setScanned] = useState(false);
   const [custom, setCustom] = useState<Map<string, { title: string | null; coverUrl: string | null }>>(new Map());
+  /** When this person last started each store game from LootDen, for the games only this PC knows. */
+  const [plays, setPlays] = useState<Map<string, string>>(new Map());
   const [error, setError] = useState("");
   useEffect(() => {
     if (!enabled) return;
@@ -82,6 +90,7 @@ export function useStoreGames(enabled = true) {
       () => {},
     );
     api.storeGamesCustom().then((l) => setCustom(new Map(l.map((c) => [storeKey(c), c]))), () => {});
+    api.storePlays().then((l) => setPlays(new Map(l.map((p) => [storeKey(p), p.playedAt]))), () => {});
     // The app answers from its last look through the launchers and checks again in the
     // background; a game installed or removed since then arrives here.
     return desktop?.onProgress((p) => {
@@ -102,7 +111,7 @@ export function useStoreGames(enabled = true) {
             const c = custom.get(storeKey(l));
             // The server finds a cover by the title the PC knows the game by.
             const art = `${storeGamePath(l.addon, l.externalId)}/cover?title=${encodeURIComponent(l.title)}`;
-            return { addon: l.addon, store: l.store ?? l.addon, externalId: l.externalId, title: c?.title ?? l.title, coverUrl: c?.coverUrl ?? null, storeUrl: null, launchUrl: l.launchUrl ?? null, playtimeSeconds: null, lastPlayedAt: null, libraryGameId: null, artUrl: art };
+            return { addon: l.addon, store: l.store ?? l.addon, externalId: l.externalId, title: c?.title ?? l.title, coverUrl: c?.coverUrl ?? null, storeUrl: null, launchUrl: l.launchUrl ?? null, playtimeSeconds: null, lastPlayedAt: plays.get(storeKey(l)) ?? null, libraryGameId: null, artUrl: art };
           }),
       ]
     : null;
@@ -142,7 +151,7 @@ export function StoreGameCard({ game: g, local, scanned, onError, alsoOn }: { ga
       <div className="card-body store-card-actions">
         <div className="store-actions">
           {/* An Xbox console game isn't on this PC at all: it streams from the console. */}
-          {isRemotePlayGame(g.addon) && <RemotePlayButtons launchUrl={local?.launchUrl ?? g.launchUrl} title={g.title} small onError={onError} />}
+          {isRemotePlayGame(g.addon) && <RemotePlayButtons launchUrl={local?.launchUrl ?? g.launchUrl} title={g.title} game={g} small onError={onError} />}
           {!isRemotePlayGame(g.addon) && launch && (
             <button
               className={`small ${install ? "secondary" : "primary"}`}

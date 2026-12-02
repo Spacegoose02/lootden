@@ -202,6 +202,7 @@ describe("accounts and auth", () => {
     assert.deepEqual(home.sections.slice(0, 2).map((s: { id: string }) => s.id), ["installed", "continue"], "installed games come first");
     assert.equal(home.sections[0].games[0].id, sims!.id);
     assert.equal(home.sections[1].games[0].id, sims!.id);
+    assert.equal(home.sections[1].games[0].lastPlayedAt, home.resume.lastPlayedAt, "Continue playing says when, so store games can slot in");
     assert.equal(home.resume.id, sims!.id, "the game played last leads the page");
     assert.equal(home.resume.playtimeSeconds, 2400);
     assert.ok(home.resume.lastPlayedAt);

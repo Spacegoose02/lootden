@@ -307,6 +307,12 @@ export class AddonRegistry {
       ]),
     );
     const extra = this.extraGames(userId).filter((g) => !addon || g.addon === addon);
+    // Started from LootDen since the store last said: that's the newer last play.
+    const plays = new Map(this.plays(userId).map((p) => [`${p.addon}:${p.externalId}`, p.playedAt]));
+    const latest = (g: StoreGame): StoreGame => {
+      const at = plays.get(`${g.addon}:${g.externalId}`);
+      return at && at > (g.lastPlayedAt ?? "") ? { ...g, lastPlayedAt: at } : g;
+    };
     return [...rows
       .filter((r) => names.has(r.addon) && this.enabled(r.addon))
       .map((r) => {
@@ -325,7 +331,30 @@ export class AddonRegistry {
         lastPlayedAt: r.last_played_at,
         libraryGameId: library.get(titleKey(cleanTitle(title).query)) ?? library.get(titleKey(cleanTitle(r.title).query)) ?? null,
       };
-      }), ...extra].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+      }), ...extra].map(latest).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+  }
+
+  /** Notes that this person started a store (or Xbox console) game from LootDen just now. */
+  recordPlay(userId: number, addon: string, externalId: string, title: string | null): string {
+    const at = now();
+    this.db
+      .prepare(
+        `INSERT INTO store_game_plays (user_id, addon, external_id, title, played_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, addon, external_id) DO UPDATE SET played_at = excluded.played_at, title = COALESCE(excluded.title, store_game_plays.title)`,
+      )
+      .run(userId, addon, externalId, title, at);
+    return at;
+  }
+
+  /** The store games this person started from LootDen, last played first. */
+  plays(userId: number): Array<{ addon: string; externalId: string; title: string | null; playedAt: string }> {
+    const rows = this.db.prepare("SELECT addon, external_id, title, played_at FROM store_game_plays WHERE user_id = ? ORDER BY played_at DESC").all(userId) as Array<{
+      addon: string;
+      external_id: string;
+      title: string | null;
+      played_at: string;
+    }>;
+    return rows.map((r) => ({ addon: r.addon, externalId: r.external_id, title: r.title, playedAt: r.played_at }));
   }
 
   /** One of this person's store games. */

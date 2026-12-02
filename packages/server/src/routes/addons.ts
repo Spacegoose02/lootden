@@ -114,6 +114,18 @@ export function addonRoutes(app: FastifyInstance, ctx: AppContext) {
     return k;
   };
 
+  /** Store games this person started from LootDen, so a game only found on a PC gets its last play too. */
+  app.get("/api/store-games/plays", async (req) => ctx.addons.plays(requirePerson(req).id));
+
+  /** The app (or a browser) started this store game: it goes to the front of Continue playing. */
+  app.post<{ Params: { addon: string; externalId: string }; Body: { title?: unknown } | undefined }>("/api/store-games/:addon/:externalId/played", async (req) => {
+    const user = requirePerson(req);
+    const { addon, externalId } = req.params;
+    if (!/^[a-z0-9-]{1,32}$/.test(addon) || !externalId || externalId.length > 200) throw new HttpProblem(404, "No such game");
+    const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 200) || null : null;
+    return { playedAt: ctx.addons.recordPlay(user.id, addon, externalId, title) };
+  });
+
   app.get<{ Querystring: { title?: string } }>("/api/store-games/custom", async (req) => ctx.storeDetails.allCustom(requirePerson(req).id));
 
   app.get<One>("/api/store-games/:addon/:externalId", async (req) => {
