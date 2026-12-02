@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LootDen Home: a small package whose only job is to be offered under Settings > Gaming > Xbox mode >
+  Choose home app, and to open the installed LootDen desktop app full screen when Xbox mode starts.
+  build.ps1 replaces __VERSION__ with the release version (x.y.z.0).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap4="http://schemas.microsoft.com/appx/manifest/uap/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap4 rescap">
+
+  <Identity Name="LootDen.Home" Publisher="CN=LootDen" Version="__VERSION__" ProcessorArchitecture="neutral" />
+
+  <Properties>
+    <DisplayName>LootDen</DisplayName>
+    <PublisherDisplayName>LootDen</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <!-- Xbox mode's Choose home app needs Windows 11 24H2 update 7019 or later. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.26100.7019" MaxVersionTested="10.0.26100.7019" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="LootDenHome.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="LootDen"
+        Description="Opens LootDen as the Xbox mode home screen."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- Offered as a home app under Settings > Gaming > Xbox mode > Choose home app. -->
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="windows.gamingApp" Id="App" PublicFolder="Public"
+            DisplayName="LootDen" Description="LootDen game library as the Xbox mode home screen." />
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Starts the installed LootDen desktop app. -->
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Allowed to be the Xbox mode home app. Accepted with CustomCapability.SCCD only while Developer Mode is on (see Install-LootDenHome.ps1). -->
+    <uap4:CustomCapability Name="Microsoft.appCategory.gamingHome_8wekyb3d8bbwe" />
+  </Capabilities>
+</Package>

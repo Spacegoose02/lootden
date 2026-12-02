@@ -43,3 +43,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: dotnet build playnite/LootDenLibrary -c Release
+
+  # The Xbox mode home app package (xbox-home/). Uploaded so a PR's build can be tried on a handheld.
+  xbox-home:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./xbox-home/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xbox-home
+          path: xbox-home/release/LootDen-XboxHome-*.zip
