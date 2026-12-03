@@ -891,3 +891,10 @@ Xbox console games on the Installed tab now get a working **Play** button that o
 on the console (#189). Store games, Xbox console games included, now show up in the Home page's
 **Continue playing** row: store plays are recorded around the whole launch, so a remote-played
 Xbox game counts too (#190), and so does **Play remotely** on the Installed tab (#191).
+
+## LootDen Home for Xbox mode (0.45.4)
+
+`xbox-home/` adds **LootDen Home**, a small MSIX that makes LootDen selectable under Settings ›
+Gaming › Xbox mode › Choose home app (#193). It starts the installed LootDen full screen and
+stays open while it runs. Releases attach `LootDen-XboxHome-<version>.zip`; run `Install.cmd`
+from it on the handheld. Tested on the owner's handheld.
