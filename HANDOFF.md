@@ -898,3 +898,10 @@ Xbox game counts too (#190), and so does **Play remotely** on the Installed tab 
 Gaming › Xbox mode › Choose home app (#193). It starts the installed LootDen full screen and
 stays open while it runs. Releases attach `LootDen-XboxHome-<version>.zip`; run `Install.cmd`
 from it on the handheld. Tested on the owner's handheld.
+
+## Hidden games stay off Home (0.45.5)
+
+Hiding a game now keeps it off every Home row (Continue playing, Play on your Xbox, Ready to
+play, store rows, the Featured banner and the resume hero); Home used to ignore hide marks, so
+a hidden Xbox console game kept showing (#195). The library's Show hidden checkbox is now a
+menu with **Only hidden games**, so hidden games are easy to find and unhide.
