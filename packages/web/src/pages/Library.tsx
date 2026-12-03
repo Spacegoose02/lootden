@@ -101,7 +101,11 @@ function AllGames() {
   const tagList = useTagList();
   const tag = params.get("tag") ?? "";
   const favourites = params.get("fav") === "1";
-  const showHidden = params.get("hidden") === "1";
+  // Hidden games: left out (the default), shown with the rest ("1"), or shown alone ("only") to find and unhide them.
+  const hiddenMode = params.get("hidden") === "only" ? "only" : params.get("hidden") === "1" ? "1" : "";
+  const showHidden = hiddenMode !== "";
+  const passesHidden = (hidden: boolean) => (hiddenMode === "only" ? hidden : showHidden || !hidden);
+  const hiddenCount = [...marks.all.values()].filter((m) => m.hidden).length;
   /** Bulk edit: picking games in a list instead of opening them. */
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -181,7 +185,7 @@ function AllGames() {
     let out = onlyInstalled ? games.filter((g) => installedIds.has(g.id)) : games;
     if (format) out = out.filter((g) => formatOf(g) === format);
     if (together) out = out.filter((g) => (together === "any" ? !!g.together?.length : g.together?.includes(together as never)));
-    if (!showHidden) out = out.filter((g) => !marks.get(g.id).hidden);
+    out = out.filter((g) => passesHidden(marks.get(g.id).hidden));
     if (favourites) out = out.filter((g) => marks.get(g.id).favourite);
     if (tag) out = out.filter((g) => marks.get(g.id).tags.some((t) => t.toLowerCase() === tag.toLowerCase()));
     if (sort === "played") {
@@ -191,7 +195,7 @@ function AllGames() {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [games, onlyInstalled, installedIds, sort, states, format, together, showHidden, favourites, tag, marks.all]);
+  }, [games, onlyInstalled, installedIds, sort, states, format, together, hiddenMode, favourites, tag, marks.all]);
   const shelf = system !== "all" && system !== "pc" ? platformFor(system).coverAspect : undefined;
 
   return (
@@ -276,10 +280,11 @@ function AllGames() {
         <label className="check">
           <input type="checkbox" checked={favourites} onChange={(e) => set("fav", e.target.checked ? "1" : "")} />♥ Favourites
         </label>
-        <label className="check">
-          <input type="checkbox" checked={showHidden} onChange={(e) => set("hidden", e.target.checked ? "1" : "")} />
-          Show hidden
-        </label>
+        <select value={hiddenMode} onChange={(e) => set("hidden", e.target.value)} aria-label="Hidden games">
+          <option value="">Leave out hidden games</option>
+          <option value="1">Show hidden games too</option>
+          <option value="only">Only hidden games{hiddenCount ? ` (${hiddenCount})` : ""}</option>
+        </select>
         <button className={selecting ? "secondary active" : "ghost"} aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>
           {selecting ? "Stop selecting" : "Select…"}
         </button>
@@ -324,7 +329,7 @@ function AllGames() {
           limit={storesOnly ? undefined : 48}
           keep={(g) => {
             const m = marks.get(`store:${g.addon}:${g.externalId}`);
-            return (showHidden || !m.hidden) && (!favourites || m.favourite) && (!tag || m.tags.some((t) => t.toLowerCase() === tag.toLowerCase()));
+            return passesHidden(m.hidden) && (!favourites || m.favourite) && (!tag || m.tags.some((t) => t.toLowerCase() === tag.toLowerCase()));
           }}
           libraryIds={storesOnly || !shown ? undefined : new Set(shown.map((g) => g.id))}
         />

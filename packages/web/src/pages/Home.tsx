@@ -20,6 +20,7 @@ import { HomeScreenshots } from "./Screenshots";
 import { WeekStrip } from "../components/Family";
 import { GameOfTheDay } from "../components/Roulette";
 import { HomeShelves } from "../components/Shelves";
+import { useMarks } from "../components/Marks";
 import { t } from "../i18n";
 
 const NOTES: Record<string, string> = {
@@ -44,12 +45,16 @@ export function Home() {
   const [poster] = usePosterSize();
   // Games played lately on connected stores (Steam, Xbox...), next to the LootDen ones.
   const store = useStoreGames();
+  // Games someone hid stay off every home row, the same as in the library; Show hidden there finds them.
+  const marks = useMarks();
+  const visible = (g: { id: string }) => !marks.get(g.id).hidden;
+  const storeGames = (store.games ?? []).filter((g) => !marks.get(`store:${storeKey(g)}`).hidden);
   // Games on the Xbox console get a shelf of their own (Play remotely streams them), so they're easy to find.
-  const onXbox = (store.games ?? [])
+  const onXbox = storeGames
     .filter((g) => isRemotePlayGame(g.addon))
     .sort((a, b) => (b.lastPlayedAt ? Date.parse(b.lastPlayedAt) : 0) - (a.lastPlayedAt ? Date.parse(a.lastPlayedAt) : 0) || a.title.localeCompare(b.title))
     .slice(0, 20);
-  const storeRecent = (store.games ?? [])
+  const storeRecent = storeGames
     .filter((g) => g.lastPlayedAt && !(desktop && store.installed.has(storeKey(g))) && !isRemotePlayGame(g.addon))
     .sort((a, b) => Date.parse(b.lastPlayedAt!) - Date.parse(a.lastPlayedAt!))
     .slice(0, 20);
@@ -106,8 +111,9 @@ export function Home() {
     );
   }
 
-  const hero = data.featured[slide % data.featured.length];
-  const sections = [...data.sections];
+  const featured = data.featured.filter(visible);
+  const hero = featured.length ? featured[slide % featured.length] : undefined;
+  const sections = data.sections.map((s) => ({ ...s, games: s.games.filter(visible) })).filter((s) => s.games.length);
   const take = (id: string) => {
     const i = sections.findIndex((s) => s.id === id);
     return i < 0 ? null : sections.splice(i, 1)[0]!;
@@ -122,10 +128,11 @@ export function Home() {
     const order = new Map(installed.map((g, i) => [g.id, i]));
     installed = local
       .map((l) => known.get(l.gameId) ?? extra.get(l.gameId) ?? stub(l))
+      .filter(visible)
       .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.title.localeCompare(b.title));
   }
   // Store games installed on this PC sit in the same shelf, last played first.
-  const storeReady = desktop ? (store.games ?? []).filter((g) => store.installed.has(storeKey(g))).sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? "") || a.title.localeCompare(b.title)) : [];
+  const storeReady = desktop ? storeGames.filter((g) => store.installed.has(storeKey(g))).sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? "") || a.title.localeCompare(b.title)) : [];
   const launchers = [...new Set([...(installed.length ? ["LootDen"] : []), ...storeReady.map((g) => g.store)])];
   // Library rows first, with the extras slotted between them so the page alternates.
   // Continue playing leads them all, so the games someone is in the middle of are the first thing they see.
@@ -133,7 +140,7 @@ export function Home() {
   // LootDen (the server keeps that) or seen by the store's own sync.
   const continued = take("continue")?.games ?? [];
   const playedAt = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
-  const storeContinue = (store.games ?? []).filter((g) => g.lastPlayedAt);
+  const storeContinue = storeGames.filter((g) => g.lastPlayedAt);
   const resumeItems = [
     ...continued.map((g) => ({ at: playedAt(g.lastPlayedAt), key: g.id, node: <GameCard key={g.id} game={g} /> })),
     ...storeContinue.map((g) => ({
@@ -240,7 +247,7 @@ export function Home() {
   }
   blocks.push(...sections.map((s) => row(s)));
 
-  const resume = data.resume && poster !== "off" ? data.resume : null;
+  const resume = data.resume && poster !== "off" && visible(data.resume) ? data.resume : null;
   return (
     <>
       <PlayTimeCard compact />
@@ -253,7 +260,7 @@ export function Home() {
           {/* Every featured game is laid out in the same spot and only the current one shows, so the
               banner is always as tall as the tallest one and the page doesn't jump when it changes. */}
           <div className="hero-slides">
-            {data.featured.map((g) => {
+            {featured.map((g) => {
               const on = g.id === hero.id;
               return (
                 <div key={g.id} className={`hero-content${on ? " active" : ""}`} aria-hidden={!on} inert={!on}>
@@ -275,8 +282,8 @@ export function Home() {
             })}
           </div>
           <div className="hero-dots">
-            {data.featured.map((g, i) => (
-              <button key={g.id} className={i === slide ? "dot active" : "dot"} aria-label={`Show ${g.title}`} onClick={() => setSlide(i)} />
+            {featured.map((g, i) => (
+              <button key={g.id} className={i === slide % featured.length ? "dot active" : "dot"} aria-label={`Show ${g.title}`} onClick={() => setSlide(i)} />
             ))}
           </div>
         </section>
