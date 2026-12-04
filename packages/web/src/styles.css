@@ -3876,6 +3876,61 @@ html[data-lootden-frame] .lightbox {
   :root[data-handheld="on"][data-poster="off"] .grid {
     grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   }
+
+  /* Library > Installed tiles. They carry a title, facts and Play buttons under the cover, so
+     each size sits a little wider than the plain cover grid. */
+  :root[data-poster="small"] .play-grid,
+  :root[data-poster="off"] .play-grid {
+    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+    gap: 0.6rem;
+  }
+  :root[data-poster="large"] .play-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  :root[data-touch="on"][data-poster="normal"] .play-grid,
+  :root[data-handheld="on"][data-poster="normal"] .play-grid {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  }
+  :root[data-touch="on"][data-poster="small"] .play-grid,
+  :root[data-touch="on"][data-poster="off"] .play-grid,
+  :root[data-handheld="on"][data-poster="small"] .play-grid,
+  :root[data-handheld="on"][data-poster="off"] .play-grid {
+    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+  }
+  :root[data-poster="small"] .play-grid .play-card-launcher,
+  :root[data-poster="off"] .play-grid .play-card-launcher,
+  :root[data-poster="small"] .play-grid .play-card-platform,
+  :root[data-poster="off"] .play-grid .play-card-platform {
+    top: 5px;
+    font-size: 0.65rem;
+    padding: 0.1rem 0.4rem;
+  }
+  :root[data-poster="small"] .play-grid .play-card-launcher,
+  :root[data-poster="off"] .play-grid .play-card-launcher {
+    right: 5px;
+  }
+  :root[data-poster="small"] .play-grid .play-card-platform,
+  :root[data-poster="off"] .play-grid .play-card-platform {
+    left: 5px;
+  }
+  :root[data-poster="small"] .play-card-body,
+  :root[data-poster="off"] .play-card-body {
+    padding: 0.45rem 0.5rem 0.55rem;
+  }
+  :root[data-poster="small"] .play-card-body .card-title,
+  :root[data-poster="off"] .play-card-body .card-title {
+    font-size: 0.85rem;
+  }
+  :root[data-poster="small"] .play-card-actions button,
+  :root[data-poster="small"] .play-card-actions .button,
+  :root[data-poster="off"] .play-card-actions button,
+  :root[data-poster="off"] .play-card-actions .button {
+    flex: 1 1 100%;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+  }
 }
 
 /* ---------- Requests ------------------------------------------------------- */
