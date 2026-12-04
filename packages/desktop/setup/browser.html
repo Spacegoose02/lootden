@@ -42,6 +42,8 @@
       /* The start page: the sites people go to and the launchers on this PC. */
       main { flex: 1; overflow: auto; padding: 2rem clamp(1rem, 5vw, 4rem) 3rem; background: radial-gradient(900px 500px at 10% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%), radial-gradient(800px 480px at 100% 0%, color-mix(in srgb, var(--accent2) 14%, transparent), transparent 60%), var(--bg); }
       body:not(.start) main { display: none; }
+      /* Room under the start page for Windows' touch keyboard, which lies over this page (see the script). */
+      main { padding-bottom: calc(3rem + env(keyboard-inset-height, 0px)); }
       .search { display: flex; gap: 0.5rem; max-width: 760px; margin: 0 auto 2rem; }
       .search input { flex: 1; padding: 0.8em 1.3em; font-size: 1.1rem; border-radius: 999px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg2) 85%, transparent); }
       .primary { font-weight: 700; color: var(--accentText); background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 999px; padding: 0.6em 1.4em; }
@@ -147,6 +149,17 @@
     </main>
     <script>
       const br = window.lootdenBrowser;
+      // Windows' touch keyboard lies over this page instead of shrinking it. Left to shrink it,
+      // Chromium takes the keyboard's whole height off the page, and with only the toolbar showing
+      // over a site that's more than the toolbar is tall: it went blank while typing in the address.
+      if (navigator.virtualKeyboard) {
+        navigator.virtualKeyboard.overlaysContent = true;
+        // On the start page, keep the box being typed in clear of the keyboard.
+        navigator.virtualKeyboard.addEventListener("geometrychange", () => {
+          const el = document.activeElement;
+          if (el && el.closest("main") && navigator.virtualKeyboard.boundingRect.height > 0) el.scrollIntoView({ block: "nearest" });
+        });
+      }
       const $ = (id) => document.getElementById(id);
       let state = null;
       let editing = false;
