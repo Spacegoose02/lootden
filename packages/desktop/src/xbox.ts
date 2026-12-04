@@ -242,6 +242,19 @@ export class XboxRemote {
     this.repaint();
   }
 
+  /** A stream session the console still holds. */
+  get hasSession(): boolean {
+    return !!this.session;
+  }
+
+  /**
+   * Ends the stream session when LootDen quits. A session left running keeps the console streaming
+   * to no one, and the next stream can then bring only its sound, until the console is restarted.
+   */
+  shutdown(): Promise<void> {
+    return Promise.race([this.endSession(), new Promise<void>((r) => setTimeout(r, 3000))]);
+  }
+
   private async endSession(): Promise<void> {
     const s = this.session;
     this.session = null;
@@ -327,6 +340,13 @@ export class XboxRemote {
       if (isStreamFit(fit)) this.deps.settings().update({ streamFit: fit });
     });
     stream("repaint", () => this.repaint());
+    // Sound but no picture even after starting the stream again: restarting the console clears it.
+    stream("restartConsole", async () => {
+      const req = this.request;
+      if (!req) throw new Error("No stream was asked for");
+      await this.endSession();
+      await this.live.restart(req.consoleId);
+    });
     stream("fullscreen", () => this.win?.setFullScreen(!this.win.isFullScreen()));
     stream("close", () => this.win?.close());
   }

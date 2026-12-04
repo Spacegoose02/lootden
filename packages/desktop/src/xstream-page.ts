@@ -25,6 +25,7 @@ interface Bridge {
   fullscreen(): Promise<void>;
   close(): Promise<void>;
   repaint(): Promise<void>;
+  restartConsole(): Promise<void>;
   onKick(cb: () => void): void;
   onState(cb: (state: string) => void): void;
 }
@@ -57,8 +58,9 @@ let fit: StreamFit = "fit";
 let consoleName = "your Xbox";
 let ending = false;
 
-function showStatus(title: string, detail: string, opts: { error?: boolean; busy?: boolean } = {}) {
+function showStatus(title: string, detail: string, opts: { error?: boolean; busy?: boolean; restart?: boolean } = {}) {
   $("status").hidden = false;
+  $("restart").hidden = !opts.restart;
   $("title").textContent = title;
   $("detail").textContent = detail;
   $("detail").className = opts.error ? "error" : "";
@@ -91,6 +93,8 @@ async function connect(): Promise<void> {
   $("player").replaceChildren();
   const p = new XCloudPlayer("player", { ui_systemui: [], input_touch: false, input_mousekeyboard: false, input_legacykeyboard: true });
   player = p;
+  picture.connectedAt = 0;
+  picture.lastFrame = 0;
   p.bind();
   const info = await xs.info().catch(() => null);
   p.setControllerRumble(info?.rumble ?? true);
@@ -102,8 +106,11 @@ async function connect(): Promise<void> {
     );
   });
   p.getEventBus().on("connectionstate", (event) => {
+    // A player replaced by Try again (or by starting over for a missing picture) closes: that's not news.
+    if (player !== p) return;
     if (event.state === "connected") {
       $("status").hidden = true;
+      picture.connectedAt = performance.now();
       clearInterval(keepalive);
       // Without these the console ends the session after a minute or so.
       keepalive = setInterval(() => void xs.keepalive().catch(() => {}), 30_000);
@@ -121,6 +128,76 @@ async function connect(): Promise<void> {
   } catch (e) {
     showStatus("Couldn't connect to the console", cleanError(e), { error: true });
   }
+}
+
+// ---- Sound but no picture -------------------------------------------------------------
+//
+// The console sometimes streams its sound with no picture (the game's music over a black screen)
+// until it is restarted or unplugged. The video watchdog below handles a picture that stops on this
+// PC's side; this handles a console that sends none: the stream starts over by itself twice, then
+// offers to restart the console.
+
+const NO_PICTURE_MS = 10_000;
+const STOPPED_PICTURE_MS = 20_000;
+const picture = { connectedAt: 0, lastFrame: 0, startOvers: 0, hooked: new WeakSet<HTMLVideoElement>() };
+
+function watchPicture(): void {
+  const v = document.querySelector<HTMLVideoElement>("#player video");
+  if (v && !picture.hooked.has(v)) {
+    picture.hooked.add(v);
+    const frame = () => {
+      picture.lastFrame = performance.now();
+      picture.startOvers = 0;
+      v.requestVideoFrameCallback(frame);
+    };
+    v.requestVideoFrameCallback(frame);
+  }
+  if (!player || ending || !picture.connectedAt || !$("status").hidden) return;
+  const now = performance.now();
+  const none = !picture.lastFrame && now - picture.connectedAt > NO_PICTURE_MS;
+  const stopped = !!picture.lastFrame && now - picture.lastFrame > STOPPED_PICTURE_MS;
+  if (none || stopped) noPicture();
+}
+setInterval(watchPicture, 1000);
+
+function noPicture(): void {
+  picture.connectedAt = 0;
+  if (picture.startOvers < 2) {
+    picture.startOvers++;
+    showStatus(`No picture from ${consoleName}`, "The sound came through but the picture didn't. Starting the stream again…", { busy: true });
+    startOver();
+    return;
+  }
+  showStatus(
+    `${consoleName} is sending sound but no picture`,
+    "Restarting the console usually clears this. Restart it from here (it takes about a minute), or unplug it for a moment, then try again.",
+    { error: true, restart: true },
+  );
+}
+
+function startOver(): void {
+  const old = player;
+  player = null;
+  clearInterval(keepalive);
+  try {
+    old?.close();
+  } catch {
+    // Already closed.
+  }
+  void connect();
+}
+
+async function restartConsole(): Promise<void> {
+  showStatus(`Restarting ${consoleName}…`, "The stream starts again once the console is back. This takes about a minute.", { busy: true });
+  try {
+    await xs.restartConsole();
+  } catch (e) {
+    return showStatus("Couldn't restart the console", cleanError(e), { error: true, restart: true });
+  }
+  picture.startOvers = 0;
+  // Give it time to shut down first: asking for a stream on the way down fails.
+  await new Promise((r) => setTimeout(r, 45_000));
+  if (!ending) void connect();
 }
 
 function cleanError(e: unknown): string {
@@ -156,14 +233,10 @@ $("full").addEventListener("click", () => void xs.fullscreen());
 $("close").addEventListener("click", end);
 $("close2").addEventListener("click", end);
 $("retry").addEventListener("click", () => {
-  try {
-    player?.close();
-  } catch {
-    // Already closed.
-  }
-  player = null;
-  void connect();
+  picture.startOvers = 0;
+  startOver();
 });
+$("restart").addEventListener("click", () => void restartConsole());
 
 document.addEventListener("keydown", (e) => {
   const ctrl = e.ctrlKey || e.metaKey;

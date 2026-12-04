@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("lootdenXstream", {
   fullscreen: call("fullscreen"),
   close: call("close"),
   repaint: call("repaint"),
+  restartConsole: call("restartConsole"),
   onKick: (cb: () => void) => ipcRenderer.on("gm:xstream:kick", () => cb()),
   onState: (cb: (state: string) => void) => ipcRenderer.on("gm:xstream:state", (_e, s: string) => cb(s)),
 });

@@ -3865,7 +3865,17 @@ app.on("second-instance", (_e, argv) => {
     repaintMain();
   }
 });
-app.on("before-quit", () => (quitting = true));
+let streamEnded = false;
+app.on("before-quit", (e) => {
+  quitting = true;
+  // Tell Xbox the console stream is over before going: a session left open can leave the console
+  // streaming sound with no picture next time.
+  if (!streamEnded && xbox?.hasSession) {
+    streamEnded = true;
+    e.preventDefault();
+    void xbox.shutdown().finally(() => app.quit());
+  }
+});
 // The graphics process restarting (a driver hiccup, a full screen change) can leave windows blank until something redraws them.
 app.on("child-process-gone", (_e, details) => {
   if (details.type !== "GPU") return;
