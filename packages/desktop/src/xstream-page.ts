@@ -133,12 +133,11 @@ async function connect(): Promise<void> {
 // ---- Sound but no picture -------------------------------------------------------------
 //
 // The console sometimes streams its sound with no picture (the game's music over a black screen)
-// until it is restarted or unplugged. The video watchdog below handles a picture that stops on this
-// PC's side; this handles a console that sends none: the stream starts over by itself twice, then
-// offers to restart the console.
+// until it is restarted or unplugged. When a stream never draws a frame it starts over by itself,
+// twice in a row at most (the count starts again only once a real picture shows), then offers to
+// restart the console.
 
 const NO_PICTURE_MS = 10_000;
-const STOPPED_PICTURE_MS = 20_000;
 const picture = { connectedAt: 0, lastFrame: 0, startOvers: 0, hooked: new WeakSet<HTMLVideoElement>() };
 
 function watchPicture(): void {
@@ -147,16 +146,15 @@ function watchPicture(): void {
     picture.hooked.add(v);
     const frame = () => {
       picture.lastFrame = performance.now();
-      picture.startOvers = 0;
       v.requestVideoFrameCallback(frame);
     };
     v.requestVideoFrameCallback(frame);
   }
   if (!player || ending || !picture.connectedAt || !$("status").hidden) return;
   const now = performance.now();
-  const none = !picture.lastFrame && now - picture.connectedAt > NO_PICTURE_MS;
-  const stopped = !!picture.lastFrame && now - picture.lastFrame > STOPPED_PICTURE_MS;
-  if (none || stopped) noPicture();
+  // Only a stream that never drew a frame: a still picture (a paused game, a menu) sends no new
+  // frames either, and starting it over then would only loop. A black one is asked about below.
+  if (!picture.lastFrame && now - picture.connectedAt > NO_PICTURE_MS) noPicture();
 }
 setInterval(watchPicture, 1000);
 
@@ -175,6 +173,80 @@ function noPicture(): void {
   );
 }
 
+// The console can also send a picture that is only black, with the game's sound: frames keep
+// coming, so the check above never sees a problem. A small sample of the picture is read every two
+// seconds; black for long enough (longer than a loading screen should be) asks, without stopping
+// the game, whether to restart the console. Dark scenes still have some light in them.
+const BLACK_MS = 12_000;
+const BLACK_LEVEL = 12;
+const sample = document.createElement("canvas");
+sample.width = 32;
+sample.height = 18;
+const sampleCtx = sample.getContext("2d", { willReadFrequently: true });
+const black = { since: 0, dismissed: false, padFocus: -1 };
+
+function pictureIsBlack(v: HTMLVideoElement): boolean | null {
+  if (!sampleCtx || !v.videoWidth || !v.videoHeight) return null;
+  try {
+    sampleCtx.drawImage(v, 0, 0, sample.width, sample.height);
+    const px = sampleCtx.getImageData(0, 0, sample.width, sample.height).data;
+    for (let i = 0; i < px.length; i += 4) if (Math.max(px[i]!, px[i + 1]!, px[i + 2]!) > BLACK_LEVEL) return false;
+    return true;
+  } catch {
+    return null;
+  }
+}
+
+function showBlackAsk(show: boolean): void {
+  if ($("black").hidden === !show) return;
+  $("black").hidden = !show;
+  if (show) {
+    $("blackTitle").textContent = `Only a black picture from ${consoleName}?`;
+    black.padFocus = 0;
+    focusBlackButton();
+  } else black.padFocus = -1;
+}
+
+const blackButtons = () => [...document.querySelectorAll<HTMLButtonElement>("#black button")];
+function focusBlackButton(): void {
+  blackButtons().forEach((b, i) => b.classList.toggle("focus", i === black.padFocus));
+}
+
+setInterval(() => {
+  const v = document.querySelector<HTMLVideoElement>("#player video");
+  if (!v || !player || ending || !picture.connectedAt || !$("status").hidden) {
+    black.since = 0;
+    return showBlackAsk(false);
+  }
+  const isBlack = pictureIsBlack(v);
+  if (isBlack === null) return;
+  if (!isBlack) {
+    // A real picture: the next missing one gets its own two tries.
+    picture.startOvers = 0;
+    black.since = 0;
+    black.dismissed = false;
+    return showBlackAsk(false);
+  }
+  const now = performance.now();
+  if (!black.since) black.since = now;
+  if (!black.dismissed && now - black.since > BLACK_MS) showBlackAsk(true);
+}, 2000);
+
+$("blackRestart").addEventListener("click", () => {
+  showBlackAsk(false);
+  void restartConsole();
+});
+$("blackAgain").addEventListener("click", () => {
+  showBlackAsk(false);
+  picture.startOvers = 0;
+  startOver();
+});
+$("blackHide").addEventListener("click", () => {
+  black.dismissed = true;
+  showBlackAsk(false);
+});
+$("restartBar").addEventListener("click", () => void restartConsole());
+
 function startOver(): void {
   const old = player;
   player = null;
@@ -188,6 +260,15 @@ function startOver(): void {
 }
 
 async function restartConsole(): Promise<void> {
+  // The stream goes down with the console: close this end of it first.
+  const old = player;
+  player = null;
+  clearInterval(keepalive);
+  try {
+    old?.close();
+  } catch {
+    // Already closed.
+  }
   showStatus(`Restarting ${consoleName}…`, "The stream starts again once the console is back. This takes about a minute.", { busy: true });
   try {
     await xs.restartConsole();
@@ -284,6 +365,15 @@ function poll() {
     const x = pad.axes[0] ?? 0;
     const now = { a: down(0), b: down(1), left: down(14) || x < -0.6, right: down(15) || x > 0.6 };
     const pressed = (k: keyof typeof now) => now[k] && !last[k];
+    // The black picture ask: left and right choose, A picks. B leaves it.
+    if (!$("black").hidden && !padBar) {
+      const buttons = blackButtons();
+      if (pressed("left")) black.padFocus = (black.padFocus + buttons.length - 1) % buttons.length;
+      if (pressed("right")) black.padFocus = (black.padFocus + 1) % buttons.length;
+      if (pressed("left") || pressed("right")) focusBlackButton();
+      if (pressed("a")) buttons[Math.max(0, black.padFocus)]?.click();
+      if (pressed("b")) $("blackHide").click();
+    }
     if (padBar) {
       const buttons = barButtons();
       const at = Math.max(0, buttons.indexOf(document.activeElement as HTMLButtonElement));
