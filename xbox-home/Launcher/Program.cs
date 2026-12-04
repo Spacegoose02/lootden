@@ -10,6 +10,7 @@
 // set), so LootDen keeps its own AppData and registry exactly as when it is started from the Start menu.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -39,6 +40,11 @@ namespace LootDenHome
                 return 1;
             }
 
+            // Xbox mode hands the front to the app it starts, which is this windowless launcher. Pass that on, so the
+            // LootDen window (a new one, or the already running copy a second LootDen.exe wakes) may take it.
+            // Without it Windows sometimes keeps LootDen behind, and Xbox mode shows a black screen.
+            Log("allow foreground: " + AllowSetForegroundWindow(ASFW_ANY));
+
             Log("starting " + exe);
             try
             {
@@ -56,12 +62,86 @@ namespace LootDenHome
                 return 1;
             }
 
-            // Give LootDen time to appear, then stay until it's gone.
+            // Give LootDen time to appear and make sure its window ends up in front, then stay until it's gone.
             var started = Stopwatch.StartNew();
             while (!Running() && started.Elapsed < TimeSpan.FromSeconds(30)) Thread.Sleep(500);
+            BringLootDenToFront(TimeSpan.FromSeconds(20));
             while (Running()) Thread.Sleep(2000);
             Log("LootDen closed");
             return 0;
+        }
+
+        /// <summary>
+        /// Waits for a LootDen window and puts it in front, until LootDen holds the front or time runs out.
+        /// LootDen starting full screen behind Xbox mode's own screen is the black screen this guards against.
+        /// </summary>
+        private static void BringLootDenToFront(TimeSpan timeout)
+        {
+            var clock = Stopwatch.StartNew();
+            int tries = 0;
+            while (clock.Elapsed < timeout)
+            {
+                HashSet<uint> pids = LootDenPids();
+                if (pids.Count == 0) { Thread.Sleep(250); continue; }
+                uint frontPid;
+                GetWindowThreadProcessId(GetForegroundWindow(), out frontPid);
+                if (pids.Contains(frontPid))
+                {
+                    Log("LootDen has the front after " + clock.ElapsedMilliseconds + " ms (" + tries + " tries)");
+                    return;
+                }
+                IntPtr window = LootDenWindow(pids);
+                if (window != IntPtr.Zero)
+                {
+                    tries++;
+                    string how = Focus(window);
+                    if (tries <= 5 || tries % 10 == 0) Log("bringing LootDen window " + window.ToInt64() + " to the front: " + how);
+                }
+                Thread.Sleep(250);
+            }
+            Log("LootDen didn't get the front within " + (int)timeout.TotalSeconds + " s (" + tries + " tries)");
+        }
+
+        private static HashSet<uint> LootDenPids()
+        {
+            var pids = new HashSet<uint>();
+            foreach (Process p in Process.GetProcessesByName(ProcessName))
+            {
+                pids.Add((uint)p.Id);
+                p.Dispose();
+            }
+            return pids;
+        }
+
+        /// <summary>LootDen's biggest visible top-level window: the library, or the browser or stream over it.</summary>
+        private static IntPtr LootDenWindow(HashSet<uint> pids)
+        {
+            IntPtr best = IntPtr.Zero;
+            long bestArea = 0;
+            EnumWindows((h, _) =>
+            {
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (!pids.Contains(pid) || !IsWindowVisible(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero || GetWindowTextLength(h) == 0) return true;
+                RECT r;
+                if (!GetWindowRect(h, out r)) return true;
+                long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+                if (area > bestArea) { best = h; bestArea = area; }
+                return true;
+            }, IntPtr.Zero);
+            return best;
+        }
+
+        /// <summary>Puts a window in front: plainly first, then after an Alt tap, which lifts Windows' foreground lock.</summary>
+        private static string Focus(IntPtr h)
+        {
+            if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+            BringWindowToTop(h);
+            if (SetForegroundWindow(h) && GetForegroundWindow() == h) return "plain";
+            keybd_event(VK_MENU, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            SetForegroundWindow(h);
+            return GetForegroundWindow() == h ? "alt" : "refused";
         }
 
         private static bool Running()
@@ -156,5 +236,30 @@ namespace LootDenHome
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
+
+        private const int ASFW_ANY = -1;
+        private const int SW_RESTORE = 9;
+        private const uint GW_OWNER = 4;
+        private const byte VK_MENU = 0x12;
+        private const uint KEYEVENTF_KEYUP = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        private delegate bool EnumWindowsProc(IntPtr h, IntPtr param);
+
+        [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int processId);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int command);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint command);
+        [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT rect);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint processId);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
+        [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     }
 }
