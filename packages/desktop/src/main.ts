@@ -3839,6 +3839,9 @@ async function createWindow(): Promise<void> {
   // A reverse proxy answers with its own error page when the server behind it is down, so ask the server itself first.
   else if (!(await serverUp())) showOffline();
   else await win.loadURL(s.serverUrl).catch(() => {});
+  // Started full screen (Xbox mode's home app, a handheld at login), the window was shown before the page
+  // loaded, sometimes while Windows was still switching screens: make sure the loaded page gets drawn.
+  if (launchFullscreen) repaintMain();
   if (pendingDeepLink) {
     await openDeepLink(pendingDeepLink);
     pendingDeepLink = null;
@@ -3854,13 +3857,32 @@ app.on("second-instance", (_e, argv) => {
   } else if (!argv.includes("--browser")) showWindow();
   if (argv.includes("--fullscreen") && win && !win.isFullScreen()) win.setFullScreen(true);
   if (argv.includes("--browser")) void browser.open();
+  // Xbox mode starting LootDen as its home app lands here when LootDen already runs (from the tray, or
+  // from before Xbox mode). Electron's focus() can be refused then, leaving Xbox mode's black screen in
+  // front: ask Windows properly too, and have the page draw once it's on screen.
+  if (argv.includes("--fullscreen") && win && !win.isDestroyed() && !link && !argv.includes("--browser")) {
+    padWatch.focusWindow(nativeWindowId(win));
+    repaintMain();
+  }
 });
-app.on("before-quit", () => (quitting = true));
+let streamEnded = false;
+app.on("before-quit", (e) => {
+  quitting = true;
+  // Tell Xbox the console stream is over before going: a session left open can leave the console
+  // streaming sound with no picture next time.
+  if (!streamEnded && xbox?.hasSession) {
+    streamEnded = true;
+    e.preventDefault();
+    void xbox.shutdown().finally(() => app.quit());
+  }
+});
 // The graphics process restarting (a driver hiccup, a full screen change) can leave windows blank until something redraws them.
 app.on("child-process-gone", (_e, details) => {
   if (details.type !== "GPU") return;
   if (win && !win.isDestroyed()) win.webContents.invalidate();
-  browser?.repaint();
+  // A stream's video decoder went with it: sound would carry on over a black picture.
+  browser?.recoverVideo();
+  xbox?.recoverVideo();
 });
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();

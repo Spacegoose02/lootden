@@ -140,6 +140,15 @@ describe("Xbox consoles", () => {
     assert.deepEqual(launch.parameters, [{ oneStoreProductId: "9GTA" }]);
   });
 
+  it("restarts a console", async () => {
+    const f = fakeFetch({ ...tokenChain, "/commands": { json: { status: { errorCode: "OK" } } } });
+    await new XboxLive(signedIn, () => {}, f.impl, () => NOW).restart("F4001A2B3C4D5E6F");
+    const sent = JSON.parse(f.calls.filter((c) => c.url.endsWith("/commands")).at(-1)!.body);
+    assert.equal(sent.type, "Power");
+    assert.equal(sent.command, "Reboot");
+    assert.equal(sent.linkedXboxId, "F4001A2B3C4D5E6F");
+  });
+
   it("passes on the console service's own error", async () => {
     const f = fakeFetch({ ...tokenChain, "/commands": { json: { status: { errorCode: "DeviceUnavailable", errorMessage: "The console is off" } } } });
     await assert.rejects(new XboxLive(signedIn, () => {}, f.impl, () => NOW).wake("F4001A2B3C4D5E6F"), /The console is off/);

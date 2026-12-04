@@ -210,8 +210,49 @@ export class XboxRemote {
         m.focus();
       }
     });
+    // Shown or made full screen while Windows (Xbox mode above all) is still switching screens, the
+    // window can come up without drawing the stream: draw it again on the way.
+    const draw = () => this.repaint();
+    win.on("show", draw);
+    win.on("restore", draw);
+    win.on("focus", draw);
+    win.on("enter-full-screen", draw);
+    win.on("leave-full-screen", draw);
     if (main && !main.isDestroyed()) main.hide();
     await win.loadFile(this.deps.page);
+  }
+
+  /** Has the stream window draw a fresh frame, now and once it has settled on screen. */
+  repaint(): void {
+    const win = this.win;
+    const draw = (wake: boolean) => {
+      if (!win || win.isDestroyed() || !win.isVisible()) return;
+      win.webContents.invalidate();
+      // Capturing a frame makes Chromium treat a page it still thinks is hidden as shown and draw it.
+      if (wake) void win.webContents.capturePage().catch(() => {});
+    };
+    draw(true);
+    setTimeout(() => draw(false), 300);
+  }
+
+  /** The graphics process restarted: the stream page starts its video decoder afresh. */
+  recoverVideo(): void {
+    if (!this.win || this.win.isDestroyed()) return;
+    this.win.webContents.send("gm:xstream:kick");
+    this.repaint();
+  }
+
+  /** A stream session the console still holds. */
+  get hasSession(): boolean {
+    return !!this.session;
+  }
+
+  /**
+   * Ends the stream session when LootDen quits. A session left running keeps the console streaming
+   * to no one, and the next stream can then bring only its sound, until the console is restarted.
+   */
+  shutdown(): Promise<void> {
+    return Promise.race([this.endSession(), new Promise<void>((r) => setTimeout(r, 3000))]);
   }
 
   private async endSession(): Promise<void> {
@@ -297,6 +338,14 @@ export class XboxRemote {
     stream("keepalive", () => this.activeSession.keepalive().then(() => undefined));
     stream("setFit", (fit: unknown) => {
       if (isStreamFit(fit)) this.deps.settings().update({ streamFit: fit });
+    });
+    stream("repaint", () => this.repaint());
+    // Sound but no picture even after starting the stream again: restarting the console clears it.
+    stream("restartConsole", async () => {
+      const req = this.request;
+      if (!req) throw new Error("No stream was asked for");
+      await this.endSession();
+      await this.live.restart(req.consoleId);
     });
     stream("fullscreen", () => this.win?.setFullScreen(!this.win.isFullScreen()));
     stream("close", () => this.win?.close());

@@ -316,6 +316,11 @@ export class XboxLive {
     await this.command(consoleId, "Power", "WakeUp");
   }
 
+  /** Restarts the console: what clears a console that streams sound but no picture, short of unplugging it. */
+  async restart(consoleId: string): Promise<void> {
+    await this.command(consoleId, "Power", "Reboot");
+  }
+
   /** Starts a game on the console by its Microsoft Store id, so the stream opens in the game. */
   async launch(consoleId: string, productId: string): Promise<void> {
     await this.command(consoleId, "Shell", "ActivateApplicationWithOneStoreProductId", [{ oneStoreProductId: productId }]);
