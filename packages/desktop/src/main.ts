@@ -3870,7 +3870,9 @@ app.on("before-quit", () => (quitting = true));
 app.on("child-process-gone", (_e, details) => {
   if (details.type !== "GPU") return;
   if (win && !win.isDestroyed()) win.webContents.invalidate();
-  browser?.repaint();
+  // A stream's video decoder went with it: sound would carry on over a black picture.
+  browser?.recoverVideo();
+  xbox?.recoverVideo();
 });
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();

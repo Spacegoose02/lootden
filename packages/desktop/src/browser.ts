@@ -17,6 +17,7 @@ import {
   type SearchEngine,
 } from "@lootden/client";
 import { STREAM_OVERLAY_WORLD, streamAsksScript, streamOverlayScript } from "./stream-overlay.js";
+import { videoKickScript, videoWatchScript } from "./video-watch.js";
 import { downloadLinkKind, downloadLinkTitle, isStreamFit, isXboxPlayUrl, isXboxRemoteStreamUrl, isXboxStreamUrl, nextStreamFit, streamFitCss, type DownloadLinkKind, type StreamFit } from "@lootden/shared";
 import type { SettingsStore } from "./settings.js";
 
@@ -302,6 +303,15 @@ export class WebBrowser {
     draw();
     clearTimeout(this.settle);
     this.settle = setTimeout(draw, 300);
+  }
+
+  /** The graphics process restarted: Xbox streams start their video decoder afresh, and everything draws again. */
+  recoverVideo(): void {
+    this.repaint();
+    for (const t of this.tabs) {
+      const wc = t.view?.webContents;
+      if (wc && !wc.isDestroyed() && isXboxStreamUrl(wc.getURL())) void wc.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: videoKickScript }]).catch(() => {});
+    }
   }
 
   /** The page's full screen is over (it left, crashed or went away): the toolbar comes back, and the window goes back as it was. */
@@ -599,6 +609,8 @@ export class WebBrowser {
     // LootDen's own menu on the stream: how to change the fit with no toolbar, keyboard or mouse.
     if (stream) {
       void wc.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: streamOverlayScript(this.fit, { bandit: !!this.deps.openBandit }) }]).catch(() => {});
+      // Sound over a black screen: notices the picture stopping and gets it back.
+      void wc.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: videoWatchScript }]).catch(() => {});
       this.watchStreams();
     }
     const css = stream ? streamFitCss(this.fit) : null;
@@ -624,6 +636,10 @@ export class WebBrowser {
         void t.view!.webContents.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: streamAsksScript }])
           .then((asks: unknown) => {
             for (const ask of Array.isArray(asks) ? asks : []) {
+              if (ask === "repaint") {
+                if (t === this.tab) this.repaint();
+                continue;
+              }
               if (ask === "bandit") {
                 this.deps.openBandit?.();
                 continue;

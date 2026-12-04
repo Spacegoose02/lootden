@@ -4,6 +4,7 @@
 // and the session, and passes the connection offers back and forth.
 
 import * as playerLib from "xbox-xcloud-player";
+import { videoWatchdog } from "./video-watch.js";
 
 type StreamFit = "fit" | "zoom" | "stretch";
 const FITS: StreamFit[] = ["fit", "zoom", "stretch"];
@@ -23,6 +24,8 @@ interface Bridge {
   setFit(fit: StreamFit): Promise<void>;
   fullscreen(): Promise<void>;
   close(): Promise<void>;
+  repaint(): Promise<void>;
+  onKick(cb: () => void): void;
   onState(cb: (state: string) => void): void;
 }
 
@@ -227,6 +230,10 @@ requestAnimationFrame(poll);
 document.addEventListener("touchstart", (e) => {
   if ((e.touches[0]?.clientY ?? 999) < 80) showBar(6000);
 }, { passive: true });
+
+// Sound playing over a black picture: the watchdog notices the video stopping and gets it back.
+videoWatchdog(window, () => void xs.repaint().catch(() => {}));
+xs.onKick(() => (window as unknown as { __lootdenVideoKick?: () => void }).__lootdenVideoKick?.());
 
 xs.onState((state) => {
   if (!$("status").hidden && STATE_LINES[state]) $("detail").textContent = STATE_LINES[state]!.replace("your Xbox", consoleName);
