@@ -133,12 +133,11 @@ async function connect(): Promise<void> {
 // ---- Sound but no picture -------------------------------------------------------------
 //
 // The console sometimes streams its sound with no picture (the game's music over a black screen)
-// until it is restarted or unplugged. The video watchdog below handles a picture that stops on this
-// PC's side; this handles a console that sends none: the stream starts over by itself twice, then
-// offers to restart the console.
+// until it is restarted or unplugged. When a stream never draws a frame it starts over by itself,
+// twice in a row at most (the count starts again only once a real picture shows), then offers to
+// restart the console.
 
 const NO_PICTURE_MS = 10_000;
-const STOPPED_PICTURE_MS = 20_000;
 const picture = { connectedAt: 0, lastFrame: 0, startOvers: 0, hooked: new WeakSet<HTMLVideoElement>() };
 
 function watchPicture(): void {
@@ -147,16 +146,15 @@ function watchPicture(): void {
     picture.hooked.add(v);
     const frame = () => {
       picture.lastFrame = performance.now();
-      picture.startOvers = 0;
       v.requestVideoFrameCallback(frame);
     };
     v.requestVideoFrameCallback(frame);
   }
   if (!player || ending || !picture.connectedAt || !$("status").hidden) return;
   const now = performance.now();
-  const none = !picture.lastFrame && now - picture.connectedAt > NO_PICTURE_MS;
-  const stopped = !!picture.lastFrame && now - picture.lastFrame > STOPPED_PICTURE_MS;
-  if (none || stopped) noPicture();
+  // Only a stream that never drew a frame: a still picture (a paused game, a menu) sends no new
+  // frames either, and starting it over then would only loop. A black one is asked about below.
+  if (!picture.lastFrame && now - picture.connectedAt > NO_PICTURE_MS) noPicture();
 }
 setInterval(watchPicture, 1000);
 
@@ -223,6 +221,8 @@ setInterval(() => {
   const isBlack = pictureIsBlack(v);
   if (isBlack === null) return;
   if (!isBlack) {
+    // A real picture: the next missing one gets its own two tries.
+    picture.startOvers = 0;
     black.since = 0;
     black.dismissed = false;
     return showBlackAsk(false);

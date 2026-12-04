@@ -8,8 +8,9 @@
  * took the video decoder with it. Nothing in the page notices, so it stays black.
  *
  * This watches every <video> that plays a live stream and counts the frames it draws. When none
- * come for a few seconds it plays it again, then hands it its stream again (which starts a fresh
- * decoder), and asks LootDen to redraw the window. A video that draws a frame is left alone.
+ * come for a few seconds it plays it again if it was paused and asks LootDen to redraw the window.
+ * After the graphics process restarted it also hands each video its stream again, for a fresh
+ * decoder. A video that draws a frame is left alone.
  *
  * It has to work on its own once turned into text (the browser runs it inside xbox.com's page), so
  * it uses nothing from outside the function: no imports, no helpers, no async.
@@ -37,17 +38,19 @@ export function videoWatchdog(w: Window, repaint: () => void): void {
     };
     v.requestVideoFrameCallback(frame);
   };
-  const kick = (v: HTMLVideoElement, st: Watch, now: number, reason: string) => {
+  const kick = (v: HTMLVideoElement, st: Watch, now: number, reason: string, fresh: boolean) => {
     st.kicks++;
     st.lastKick = now;
     console.log(`LootDen: the stream picture ${reason}, getting it back (try ${st.kicks})`);
-    if (st.kicks > 1) {
-      // A fresh decoder: the same stream handed to the element again.
+    if (fresh) {
+      // A fresh decoder: the same stream handed to the element again. Only after the graphics
+      // process restarted: a still picture sends no new frames, and handing the stream over then
+      // would blank it until the picture changes.
       const src = v.srcObject;
       v.srcObject = null;
       v.srcObject = src;
     }
-    v.play().catch(() => {});
+    if (v.paused) v.play().catch(() => {});
     repaint();
   };
   const videos = () => Array.prototype.slice.call(document.querySelectorAll("video")) as HTMLVideoElement[];
@@ -64,7 +67,7 @@ export function videoWatchdog(w: Window, repaint: () => void): void {
       }
       // Tried a few times with nothing: keep trying, less often.
       const gap = st.kicks < 3 ? 4000 : 15000;
-      if (now - st.last > STALL_MS && now - st.lastKick > gap) kick(v, st, now, "stopped");
+      if (now - st.last > STALL_MS && now - st.lastKick > gap) kick(v, st, now, "stopped", false);
     }
   }, 1000);
   // For LootDen to call when the graphics process restarted: start every stream's decoder afresh.
@@ -73,8 +76,7 @@ export function videoWatchdog(w: Window, repaint: () => void): void {
     for (const v of videos()) {
       const st = watched.get(v);
       if (!st || !live(v)) continue;
-      st.kicks = Math.max(st.kicks, 1);
-      kick(v, st, now, "lost its graphics process");
+      kick(v, st, now, "lost its graphics process", true);
     }
   };
 }
