@@ -175,6 +175,78 @@ function noPicture(): void {
   );
 }
 
+// The console can also send a picture that is only black, with the game's sound: frames keep
+// coming, so the check above never sees a problem. A small sample of the picture is read every two
+// seconds; black for long enough (longer than a loading screen should be) asks, without stopping
+// the game, whether to restart the console. Dark scenes still have some light in them.
+const BLACK_MS = 12_000;
+const BLACK_LEVEL = 12;
+const sample = document.createElement("canvas");
+sample.width = 32;
+sample.height = 18;
+const sampleCtx = sample.getContext("2d", { willReadFrequently: true });
+const black = { since: 0, dismissed: false, padFocus: -1 };
+
+function pictureIsBlack(v: HTMLVideoElement): boolean | null {
+  if (!sampleCtx || !v.videoWidth || !v.videoHeight) return null;
+  try {
+    sampleCtx.drawImage(v, 0, 0, sample.width, sample.height);
+    const px = sampleCtx.getImageData(0, 0, sample.width, sample.height).data;
+    for (let i = 0; i < px.length; i += 4) if (Math.max(px[i]!, px[i + 1]!, px[i + 2]!) > BLACK_LEVEL) return false;
+    return true;
+  } catch {
+    return null;
+  }
+}
+
+function showBlackAsk(show: boolean): void {
+  if ($("black").hidden === !show) return;
+  $("black").hidden = !show;
+  if (show) {
+    $("blackTitle").textContent = `Only a black picture from ${consoleName}?`;
+    black.padFocus = 0;
+    focusBlackButton();
+  } else black.padFocus = -1;
+}
+
+const blackButtons = () => [...document.querySelectorAll<HTMLButtonElement>("#black button")];
+function focusBlackButton(): void {
+  blackButtons().forEach((b, i) => b.classList.toggle("focus", i === black.padFocus));
+}
+
+setInterval(() => {
+  const v = document.querySelector<HTMLVideoElement>("#player video");
+  if (!v || !player || ending || !picture.connectedAt || !$("status").hidden) {
+    black.since = 0;
+    return showBlackAsk(false);
+  }
+  const isBlack = pictureIsBlack(v);
+  if (isBlack === null) return;
+  if (!isBlack) {
+    black.since = 0;
+    black.dismissed = false;
+    return showBlackAsk(false);
+  }
+  const now = performance.now();
+  if (!black.since) black.since = now;
+  if (!black.dismissed && now - black.since > BLACK_MS) showBlackAsk(true);
+}, 2000);
+
+$("blackRestart").addEventListener("click", () => {
+  showBlackAsk(false);
+  void restartConsole();
+});
+$("blackAgain").addEventListener("click", () => {
+  showBlackAsk(false);
+  picture.startOvers = 0;
+  startOver();
+});
+$("blackHide").addEventListener("click", () => {
+  black.dismissed = true;
+  showBlackAsk(false);
+});
+$("restartBar").addEventListener("click", () => void restartConsole());
+
 function startOver(): void {
   const old = player;
   player = null;
@@ -188,6 +260,15 @@ function startOver(): void {
 }
 
 async function restartConsole(): Promise<void> {
+  // The stream goes down with the console: close this end of it first.
+  const old = player;
+  player = null;
+  clearInterval(keepalive);
+  try {
+    old?.close();
+  } catch {
+    // Already closed.
+  }
   showStatus(`Restarting ${consoleName}…`, "The stream starts again once the console is back. This takes about a minute.", { busy: true });
   try {
     await xs.restartConsole();
@@ -284,6 +365,15 @@ function poll() {
     const x = pad.axes[0] ?? 0;
     const now = { a: down(0), b: down(1), left: down(14) || x < -0.6, right: down(15) || x > 0.6 };
     const pressed = (k: keyof typeof now) => now[k] && !last[k];
+    // The black picture ask: left and right choose, A picks. B leaves it.
+    if (!$("black").hidden && !padBar) {
+      const buttons = blackButtons();
+      if (pressed("left")) black.padFocus = (black.padFocus + buttons.length - 1) % buttons.length;
+      if (pressed("right")) black.padFocus = (black.padFocus + 1) % buttons.length;
+      if (pressed("left") || pressed("right")) focusBlackButton();
+      if (pressed("a")) buttons[Math.max(0, black.padFocus)]?.click();
+      if (pressed("b")) $("blackHide").click();
+    }
     if (padBar) {
       const buttons = barButtons();
       const at = Math.max(0, buttons.indexOf(document.activeElement as HTMLButtonElement));

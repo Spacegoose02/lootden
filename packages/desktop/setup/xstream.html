@@ -125,6 +125,36 @@
         color: #061018;
         border-color: var(--accent);
       }
+      /* Asks when the picture has been black a while: the console can send a black picture with sound. */
+      #black {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        justify-content: center;
+        max-width: 92vw;
+        padding: 14px 18px;
+        background: var(--panel);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 14px;
+        z-index: 11;
+      }
+      #black[hidden] {
+        display: none;
+      }
+      #black b {
+        width: 100%;
+        text-align: center;
+        font-weight: 600;
+      }
+      #black button.focus {
+        outline: 3px solid #ffd23f;
+        outline-offset: 2px;
+      }
       kbd {
         font: 12px ui-monospace, monospace;
         padding: 1px 5px;
@@ -141,10 +171,17 @@
       <p id="detail">Waking the console if it's asleep. This takes a few seconds.</p>
       <p id="actions" hidden><button class="primary" id="retry">Try again</button> <button id="restart" hidden>Restart console</button> <button id="close2">Close</button></p>
     </section>
+    <section id="black" hidden aria-live="polite">
+      <b id="blackTitle">Only a black picture?</b>
+      <button class="primary" id="blackRestart">Restart console</button>
+      <button id="blackAgain">Start the stream again</button>
+      <button id="blackHide">It's fine</button>
+    </section>
     <nav id="bar" aria-label="Stream">
       <button id="fit" title="How the picture fills the screen (Ctrl+Shift+F)">⬛ Fit</button>
       <button id="guide" title="The Xbox button">Ⓧ Xbox</button>
       <button id="full" title="Full screen (F11)">⛶</button>
+      <button id="restartBar" title="Restart the console, for sound with no picture">⟳ Restart console</button>
       <span><kbd>View</kbd>+<kbd>Menu</kbd> held shows this bar</span>
       <button id="close" title="End the stream (Ctrl+Q)">✕ End</button>
     </nav>
