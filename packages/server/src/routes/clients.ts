@@ -44,12 +44,20 @@ export function clientRoutes(app: FastifyInstance, ctx: AppContext) {
     return { ok: true };
   });
 
-  app.post<{ Body: { repo?: string } }>("/api/clients/github", async (req) => {
+  /**
+   * Starts fetching the latest GitHub release and answers right away: the downloads (about a GB)
+   * take longer than a reverse proxy waits, so the page follows GET /api/clients/github.
+   */
+  app.post<{ Body: { repo?: string } }>("/api/clients/github", async (req, reply) => {
     requireAdmin(req);
-    try {
-      return await ctx.clients.fetchRelease(String(req.body?.repo ?? "").trim());
-    } catch (err) {
-      throw new HttpProblem(400, (err as Error).message);
-    }
+    const repo = String(req.body?.repo ?? "").trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new HttpProblem(400, 'Enter the repository as "owner/name"');
+    return reply.code(202).send(ctx.clients.startFetch(repo));
+  });
+
+  /** How the release fetch is going (null when none has run since the server started). */
+  app.get("/api/clients/github", async (req) => {
+    requireAdmin(req);
+    return ctx.clients.fetchStatus();
   });
 }
