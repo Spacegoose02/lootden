@@ -130,6 +130,26 @@ async function connect(): Promise<void> {
   }
 }
 
+// ---- One sound, one picture -------------------------------------------------------------
+//
+// When the console asks to connect again (it does when chat or the headset starts), the player gets
+// its tracks again and makes a new <audio> and <video> for them, but leaves the old ones playing.
+// Two copies of the same sound a moment apart is an echo, so only the newest of each stays.
+
+function keepNewest(kind: "audio" | "video"): void {
+  const all = [...document.querySelectorAll<HTMLMediaElement>(`#player ${kind}`)];
+  for (const old of all.slice(0, -1)) {
+    console.log(`LootDen: removing an extra ${kind} element (${all.length} playing)`);
+    old.pause();
+    old.srcObject = null;
+    old.remove();
+  }
+}
+new MutationObserver(() => {
+  keepNewest("audio");
+  keepNewest("video");
+}).observe($("player"), { childList: true });
+
 // ---- Sound but no picture -------------------------------------------------------------
 //
 // The console sometimes streams its sound with no picture (the game's music over a black screen)
