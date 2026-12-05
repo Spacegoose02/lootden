@@ -104,4 +104,42 @@ describe("pruning old app builds", () => {
       await rm(data, { recursive: true, force: true });
     }
   });
+
+  it("fetches a release in the background, one at a time, and reports progress", async () => {
+    const data = await mkdtemp(path.join(os.tmpdir(), "lootden-fetch-"));
+    try {
+      const assets = ["LootDen-0.38.0-portable.exe", "LootDen-0.38.0.apk"];
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => (release = r));
+      let lookups = 0;
+      const fakeFetch = (async (url: string) => {
+        if (url.includes("/releases/latest")) {
+          lookups++;
+          return new Response(JSON.stringify({ tag_name: "v0.38.0", assets: assets.map((name) => ({ name, browser_download_url: `https://dl/${name}` })) }));
+        }
+        await gate;
+        return new Response("new");
+      }) as typeof fetch;
+      const clients = new ClientDownloads(data, fakeFetch);
+      const started = clients.startFetch("you/lootden");
+      assert.equal(started.running, true);
+      // A second click while it runs joins the same fetch.
+      clients.startFetch("you/lootden");
+      await new Promise((r) => setTimeout(r, 20));
+      const mid = clients.fetchStatus()!;
+      assert.equal(mid.running, true);
+      assert.equal(mid.total, 2);
+      assert.equal(mid.done, 0);
+      release();
+      const r = await clients.fetchRelease("you/lootden");
+      assert.deepEqual(r.files, assets);
+      assert.equal(lookups, 1);
+      const end = clients.fetchStatus()!;
+      assert.equal(end.running, false);
+      assert.equal(end.done, 2);
+      assert.equal(end.error, null);
+    } finally {
+      await rm(data, { recursive: true, force: true });
+    }
+  });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, formatBytes, type ClientFile } from "../api";
+import { api, formatBytes, type ClientFile, type ReleaseFetch } from "../api";
 
 const OFFICIAL_REPO = "Spacegoose02/lootden";
 
@@ -26,6 +26,35 @@ export function AdminApps({ onMessage }: { onMessage: (m: string) => void }) {
     void load();
   }, []);
 
+  const [progress, setProgress] = useState("");
+
+  /** Follows a release fetch on the server until it's done; the downloads can take many minutes. */
+  const follow = async (first: ReleaseFetch): Promise<string> => {
+    let job: ReleaseFetch | null = first;
+    let misses = 0;
+    while (job?.running) {
+      setProgress(job.total ? `Fetching ${job.tag ?? "the release"}: ${job.done} of ${job.total} files${job.current ? ` (${job.current})` : ""}…` : "Asking GitHub for the latest release…");
+      await new Promise((r) => setTimeout(r, 2000));
+      try {
+        job = await api.releaseFetch();
+        misses = 0;
+      } catch (e) {
+        // A blip (or the server restarting) shouldn't end it; give up after about a minute.
+        if (++misses > 30) throw e;
+      }
+    }
+    setProgress("");
+    if (!job) return "The server restarted during the fetch. Try again.";
+    if (job.error) throw new Error(job.error);
+    const old = job.removed.length ? `, removed ${job.removed.length} older ${job.removed.length === 1 ? "build" : "builds"}` : "";
+    return `Fetched ${job.files.length} files from ${job.tag}${old}`;
+  };
+
+  // A fetch still running from before (say, the page was reloaded) is picked up again.
+  useEffect(() => {
+    api.releaseFetch().then((job) => job?.running && void run("github", () => follow(job)), () => {});
+  }, []);
+
   const run = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
     try {
@@ -34,6 +63,7 @@ export function AdminApps({ onMessage }: { onMessage: (m: string) => void }) {
     } catch (e) {
       onMessage((e as Error).message);
     } finally {
+      setProgress("");
       setBusy("");
     }
   };
@@ -61,9 +91,7 @@ export function AdminApps({ onMessage }: { onMessage: (m: string) => void }) {
               } catch {
                 // not remembered
               }
-              const r = await api.fetchRelease(repo.trim());
-              const old = r.removed?.length ? `, removed ${r.removed.length} older ${r.removed.length === 1 ? "build" : "builds"}` : "";
-              return `Fetched ${r.files.length} files from ${r.tag}${old}`;
+              return follow(await api.fetchRelease(repo.trim()));
             })
           }
         >
@@ -88,6 +116,7 @@ export function AdminApps({ onMessage }: { onMessage: (m: string) => void }) {
           }}
         />
       </div>
+      {progress && <p className="muted small">{progress}</p>}
       <ul className="list">
         {files.map((f) => (
           <li key={f.name}>

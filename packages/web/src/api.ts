@@ -541,6 +541,19 @@ export interface VideoGroup {
 export const storeGamePath = (addon: string, id: string) => `/api/store-games/${encodeURIComponent(addon)}/${encodeURIComponent(id)}`;
 const titleQuery = (title: string) => (title ? `?title=${encodeURIComponent(title)}` : "");
 
+/** A release fetch the server is running (or ran last). */
+export interface ReleaseFetch {
+  repo: string;
+  tag: string | null;
+  running: boolean;
+  total: number;
+  done: number;
+  current: string | null;
+  error: string | null;
+  files: string[];
+  removed: string[];
+}
+
 async function upload<T>(method: string, path: string, body: Blob, contentType: string): Promise<T> {
   const res = await fetch(path, { method, credentials: "same-origin", headers: { "Content-Type": contentType }, body });
   const data = await res.json().catch(() => ({}));
@@ -728,7 +741,9 @@ export const api = {
   uploadClient: (file: File) => upload<ClientFile>("PUT", `/api/clients/${encodeURIComponent(file.name)}`, file, "application/octet-stream"),
   deleteClient: (name: string) => call("DELETE", `/api/clients/${encodeURIComponent(name)}`),
   clientSource: () => call<{ repo: string; tag: string; fetchedAt: string; checkedAt: string | null } | null>("GET", "/api/clients/source"),
-  fetchRelease: (repo: string) => call<{ tag: string; files: string[]; removed?: string[] }>("POST", "/api/clients/github", { repo }),
+  /** Starts the server fetching a release; follow it with releaseFetch. */
+  fetchRelease: (repo: string) => call<ReleaseFetch>("POST", "/api/clients/github", { repo }),
+  releaseFetch: () => call<ReleaseFetch | null>("GET", "/api/clients/github"),
 
   saves: (id: string) => call<SaveBackup[]>("GET", `/api/games/${id}/saves`),
   uploadSave: (id: string, file: File) => upload<SaveBackup>("POST", `/api/games/${id}/saves?device=${encodeURIComponent("Web upload")}`, file, "application/octet-stream"),

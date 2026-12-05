@@ -16,6 +16,27 @@ export interface ReleaseSource {
   checkedAt: string | null;
 }
 
+/**
+ * A release fetch under way (or the last one). The fetch can take many minutes (about a GB of
+ * builds), longer than a reverse proxy waits for an answer, so it runs on its own and the admin
+ * page asks how it's going.
+ */
+export interface ReleaseFetch {
+  repo: string;
+  tag: string | null;
+  running: boolean;
+  /** App files in the release, and how many are in so far. */
+  total: number;
+  done: number;
+  /** The file downloading now. */
+  current: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  files: string[];
+  removed: string[];
+}
+
 export interface ClientFile {
   name: string;
   size: number;
@@ -171,30 +192,69 @@ export class ClientDownloads {
     return removed;
   }
 
+  private job: ReleaseFetch | null = null;
+  private running: Promise<{ tag: string; files: string[]; removed: string[] }> | null = null;
+
+  /** The release fetch under way, or the last one since the server started. */
+  fetchStatus(): ReleaseFetch | null {
+    return this.job ? { ...this.job, files: [...this.job.files], removed: [...this.job.removed] } : null;
+  }
+
+  /**
+   * Starts fetching a repository's latest release and returns once it's under way, without
+   * waiting for the downloads. A fetch already running carries on (and is what's returned).
+   */
+  startFetch(repo: string): ReleaseFetch {
+    if (!this.running) void this.fetchRelease(repo).catch(() => {});
+    return this.fetchStatus()!;
+  }
+
   /**
    * Downloads the assets of a GitHub repository's latest release (e.g. "you/lootden"),
    * replacing files with the same name and older versions of the same builds. Returns what was
-   * fetched and what was removed.
+   * fetched and what was removed. Only one runs at a time: a second call waits for the first.
    */
-  async fetchRelease(repo: string): Promise<{ tag: string; files: string[]; removed: string[] }> {
+  fetchRelease(repo: string): Promise<{ tag: string; files: string[]; removed: string[] }> {
+    if (this.running) return this.running;
+    const job: ReleaseFetch = { repo, tag: null, running: true, total: 0, done: 0, current: null, startedAt: new Date().toISOString(), finishedAt: null, error: null, files: [], removed: [] };
+    this.job = job;
+    const run = this.download(repo, job).then(
+      (r) => {
+        Object.assign(job, { running: false, current: null, finishedAt: new Date().toISOString(), removed: r.removed });
+        return r;
+      },
+      (err: Error) => {
+        Object.assign(job, { running: false, current: null, finishedAt: new Date().toISOString(), error: err.message });
+        throw err;
+      },
+    );
+    this.running = run.finally(() => (this.running = null));
+    return this.running;
+  }
+
+  private async download(repo: string, job: ReleaseFetch): Promise<{ tag: string; files: string[]; removed: string[] }> {
     const release = await this.latest(repo);
-    const files: string[] = [];
-    for (const asset of release.assets) {
-      let name: string;
+    job.tag = release.tag_name;
+    const wanted = release.assets.flatMap((asset) => {
       try {
-        name = ClientDownloads.checkName(asset.name);
+        return [{ name: ClientDownloads.checkName(asset.name), url: asset.browser_download_url }];
       } catch {
-        continue;
+        return [];
       }
-      const dl = await this.fetchImpl(asset.browser_download_url, { headers: { "User-Agent": "lootden" } });
-      if (!dl.ok || !dl.body) throw new Error(`Downloading ${asset.name} failed (${dl.status})`);
+    });
+    if (!wanted.length) throw new Error(`Release ${release.tag_name} has no app files attached`);
+    job.total = wanted.length;
+    for (const { name, url } of wanted) {
+      job.current = name;
+      const dl = await this.fetchImpl(url, { headers: { "User-Agent": "lootden" } });
+      if (!dl.ok || !dl.body) throw new Error(`Downloading ${name} failed (${dl.status})`);
       await this.save(name, Readable.fromWeb(dl.body as import("node:stream/web").ReadableStream));
-      files.push(name);
+      job.files.push(name);
+      job.done++;
     }
-    if (!files.length) throw new Error(`Release ${release.tag_name} has no app files attached`);
     const at = new Date().toISOString();
     this.remember({ repo, tag: release.tag_name, fetchedAt: at, checkedAt: at });
-    return { tag: release.tag_name, files, removed: await this.prune() };
+    return { tag: release.tag_name, files: [...job.files], removed: await this.prune() };
   }
 
   private async latest(repo: string): Promise<{ tag_name: string; assets: Array<{ name: string; browser_download_url: string }> }> {
