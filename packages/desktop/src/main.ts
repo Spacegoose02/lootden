@@ -106,6 +106,9 @@ import {
   applyUpdate,
   undoUpdate,
   UpdateMismatchError,
+  dlcReport,
+  dlcToAdd,
+  shareDlc,
   type InstallEvent,
   isLaunchUrl,
   launchActionAndTrack,
@@ -167,6 +170,7 @@ import {
   type LocalStoreGame,
   type PcCommand,
   type PcCopy,
+  type PcDlc,
   type PlaySource,
   type RecompInfo,
   type RunningGame,
@@ -605,6 +609,10 @@ let installRemote: ((gameId: string) => Promise<unknown>) | null = null;
 let playRemote: ((gameId: string) => Promise<unknown>) | null = null;
 /** Uploads this PC's copy of a game as the library copy, when an admin asks; set once the IPC handlers exist. */
 let refreshRemote: ((cmd: Extract<PcCommand, { kind: "refresh-copy" }>) => Promise<void>) | null = null;
+/** Uploads DLC installed on this PC outside LootDen, when an admin asks; set once the IPC handlers exist. */
+let shareDlcRemote: ((cmd: Extract<PcCommand, { kind: "share-dlc" }>) => Promise<void>) | null = null;
+/** Adds DLC shared from other PCs to the games installed here; set once the IPC handlers exist. */
+let autoAddDlc: (() => Promise<void>) | null = null;
 /** Commands already carried out, so a repeat delivery does nothing twice. */
 const handledCommands = new Set<string>();
 
@@ -617,22 +625,24 @@ function markRunning(gameId: string, title: string, source: PlaySource, stop?: A
   scheduleHeartbeat(1000);
 }
 
-let copiesCache: { at: number; copies: PcCopy[] } | null = null;
+let copiesCache: { at: number; copies: PcCopy[]; dlc: PcDlc[] } | null = null;
 
 /**
  * The version of each LootDen PC game installed here, for the server to spot copies newer than
- * the library's (refreshed every ten minutes; reading exe versions isn't free).
+ * the library's, and the DLC installed on them outside LootDen, for admins to share with the
+ * other PCs (refreshed every ten minutes; reading exe versions isn't free).
  */
-async function copiesForPresence(): Promise<PcCopy[]> {
-  if (copiesCache && Date.now() - copiesCache.at < 10 * 60_000) return copiesCache.copies;
+async function copiesForPresence(): Promise<{ copies: PcCopy[]; dlc: PcDlc[] }> {
+  if (copiesCache && Date.now() - copiesCache.at < 10 * 60_000) return copiesCache;
   const games = await listInstalled(await searchDirs()).catch(() => []);
   const copies = games.flatMap((g) => {
     if (g.platform !== "pc" || (g.needsSetup && !g.installedDir)) return [];
     const { version, fromExe } = effectiveVersion(g);
     return version ? [{ gameId: g.gameId, version, ...(fromExe ? { fromExe } : {}) }] : [];
   });
-  copiesCache = { at: Date.now(), copies };
-  return copies;
+  const dlc = await dlcReport(games).catch(() => [] as PcDlc[]);
+  copiesCache = { at: Date.now(), copies, dlc };
+  return copiesCache;
 }
 
 // ---- Launch options, Discord, splash and suspend -------------------------------------
@@ -839,6 +849,10 @@ function runCommand(cmd: PcCommand): void {
     void refreshRemote?.(cmd);
     return;
   }
+  if (cmd.kind === "share-dlc") {
+    void shareDlcRemote?.(cmd);
+    return;
+  }
   const mine = nowRunning.get(cmd.gameId);
   const title = mine?.game.title ?? cmd.gameId;
   playNotice(cmd.gameId, `${cmd.from} is closing ${title}`, `${cmd.text ? `${cmd.text} ` : ""}Save your game now: it closes in 60 seconds.`);
@@ -866,10 +880,11 @@ async function heartbeat(): Promise<void> {
     const answer = await api.presence({
       device: os.hostname(),
       playing: playingNow,
-      pc: { ...(await pcReport(app.getVersion())), streamGames: settings.get().sunshine?.streamGames ?? [], copies: await copiesForPresence(), peerPort: peerShare?.port ?? null },
+      pc: { ...(await pcReport(app.getVersion())), streamGames: settings.get().sunshine?.streamGames ?? [], ...(await copiesForPresence()), peerPort: peerShare?.port ?? null },
     });
     if (answer.peerKey && answer.peerKey !== settings.get().peerKey) settings.update({ peerKey: answer.peerKey });
     for (const cmd of answer.commands) runCommand(cmd);
+    void autoAddDlc?.().catch(() => {});
   } catch {
     // Offline, signed out or an older server: try again next time.
   } finally {
@@ -3062,6 +3077,96 @@ function registerIpc(): void {
     }
   };
 
+  /**
+   * An admin asked for the DLC this PC installed outside LootDen (the store's own DLC installer
+   * for a DRM-free game): zip the files it added to the game and upload them as a DLC package,
+   * so the other PCs can add it.
+   */
+  shareDlcRemote = async (cmd) => {
+    const api = await client();
+    const fail = (message: string) => {
+      playNotice(cmd.gameId, `Couldn't share ${cmd.title}'s DLC`, message);
+      void api.failDlcShare(cmd.ticket, message).catch(() => {});
+    };
+    if (nowRunning.has(cmd.gameId)) return fail(`${cmd.title} is being played on this PC. Ask again once it's closed.`);
+    if (running.has(cmd.gameId)) return fail(`This PC is already working on ${cmd.title}.`);
+    const local = (await listInstalled(await searchDirs())).find((g) => g.gameId === cmd.gameId);
+    if (!local) return fail(`${cmd.title} isn't installed on this PC any more.`);
+    const controller = new AbortController();
+    running.set(cmd.gameId, controller);
+    const workDir = path.join(path.dirname(local.dir), `.dlc-${cmd.gameId}`);
+    const id = `share-dlc:${cmd.gameId}`;
+    activity.start(id, { kind: "upload", title: `${cmd.title} DLC`, gameId: cmd.gameId, gameTitle: cmd.title, message: "Finding the DLC's files" });
+    playNotice(cmd.gameId, `Sharing ${cmd.title}'s DLC`, `${cmd.from} asked for ${cmd.names.join(", ")}. It's zipped and uploaded in the background.`);
+    try {
+      const pkg = await shareDlc(api, local, {
+        workDir,
+        sevenZip: await prepSevenZip(),
+        ticket: cmd.ticket,
+        names: cmd.names,
+        signal: controller.signal,
+        onStep: (message, sent, total) => activity.update(id, { message, received: sent ?? null, total: total ?? null }),
+      });
+      copiesCache = null;
+      send({ gameId: cmd.gameId, type: "prepare", message: `Shared ${pkg.title}. The other PCs can add it now.`, done: true });
+      playNotice(cmd.gameId, `${cmd.title}'s DLC is on the server`, "The other PCs with the game will add it.");
+    } catch (err) {
+      fail((err as Error).message);
+    } finally {
+      activity.end(id);
+      running.delete(cmd.gameId);
+      await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  };
+
+  /**
+   * Adds DLC that another PC shared to the games installed here, unless this PC is set not to.
+   * Only file packages: a DLC setup program needs someone at the PC, so it waits for Add to
+   * game. Games being played or worked on are left until next time.
+   */
+  let dlcCheckedAt = 0;
+  let addingDlc = false;
+  autoAddDlc = async () => {
+    if (settings.get().autoAddDlc === false || addingDlc || Date.now() - dlcCheckedAt < 30 * 60_000) return;
+    addingDlc = true;
+    dlcCheckedAt = Date.now();
+    try {
+      const api = await client();
+      const sevenZip = await sevenZipPath();
+      for (const game of await listInstalled(await searchDirs())) {
+        if (game.platform !== "pc" || game.needsSetup || nowRunning.has(game.gameId) || running.has(game.gameId)) continue;
+        const server = await api.getGame(game.gameId).catch(() => null);
+        if (!server) continue;
+        for (const pkg of await dlcToAdd(game, server)) {
+          if (running.has(pkg.id)) continue;
+          const controller = new AbortController();
+          running.set(pkg.id, controller);
+          activity.start(pkg.id, { kind: "dlc", title: pkg.title, gameId: game.gameId, gameTitle: game.title, message: "Adding DLC shared from another PC" });
+          try {
+            const fresh = (await listInstalled(await searchDirs())).find((g) => g.gameId === game.gameId) ?? game;
+            await applyUpdate(api, pkg.id, fresh, {
+              workDir: path.join(path.dirname(game.dir), `.update-${pkg.id}`),
+              sevenZipPath: sevenZip,
+              signal: controller.signal,
+              runInstaller: async () => {
+                throw new Error("setup program");
+              },
+            });
+            copiesCache = null;
+            playNotice(game.gameId, `Added ${pkg.title}`, `Shared from another PC in the house. It's in ${game.title} now.`);
+          } catch (err) {
+            if (!/setup program/.test((err as Error).message)) send({ gameId: pkg.id, type: "warning", message: `Couldn't add ${pkg.title}: ${(err as Error).message}` });
+          } finally {
+            running.delete(pkg.id);
+            activity.end(pkg.id);
+          }
+        }
+      }
+    } finally {
+      addingDlc = false;
+    }
+  };
+
   ipcMain.handle("gm:uninstall", async (e, gameId: string) => {
     fromServer(e);
     const game = await findInstalled(gameId);
@@ -3500,7 +3605,7 @@ function registerIpc(): void {
     await shell.openPath((await findInstalled(gameId)).dir);
   });
 
-  ipcMain.handle("gm:appSettings", (e, patch?: Partial<Pick<DesktopSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay">> & { discordEnabled?: boolean; discordClientId?: string }) => {
+  ipcMain.handle("gm:appSettings", (e, patch?: Partial<Pick<DesktopSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay" | "autoAddDlc">> & { discordEnabled?: boolean; discordClientId?: string }) => {
     fromServer(e);
     if (patch) {
       const clean: Partial<DesktopSettings> = {};
@@ -3508,6 +3613,7 @@ function registerIpc(): void {
       if (typeof patch.suspendKey === "boolean") clean.suspendKey = patch.suspendKey;
       if (patch.overlay && ["view-menu", "guide", "off"].includes(patch.overlay)) clean.overlay = patch.overlay;
       if (typeof patch.storeSaves === "boolean") clean.storeSaves = patch.storeSaves;
+      if (typeof patch.autoAddDlc === "boolean") clean.autoAddDlc = patch.autoAddDlc;
       if (typeof patch.discordEnabled === "boolean" || typeof patch.discordClientId === "string") {
         const was = settings.get().discord ?? { enabled: false, clientId: "" };
         clean.discord = {
@@ -3547,6 +3653,7 @@ function registerIpc(): void {
       suspendKey: !!s.suspendKey,
       overlay: s.overlay ?? "view-menu",
       storeSaves: s.storeSaves !== false,
+      autoAddDlc: s.autoAddDlc !== false,
       discordEnabled: !!s.discord?.enabled,
       discordClientId: s.discord?.clientId ?? "",
       closeToTray: s.closeToTray,

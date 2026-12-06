@@ -1,13 +1,13 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { readdir, rename, rm, stat, truncate } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, truncate } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { cleanTogether, PC_PLATFORM, safeFolderName, type ControllerSupport, type GameSummary, type PackageKind, type SetupOverride } from "@lootden/shared";
 import type { GameQuery } from "../catalog/library.js";
-import { resolveGameFile } from "../catalog/scanner.js";
+import { DLC_FOLDERS, gameIdFor, resolveGameFile } from "../catalog/scanner.js";
 import { HttpProblem, requireAdmin, requireUser, type AppContext } from "../context.js";
 
 /** Carries the one-time ticket of a library refresh a PC was asked for. */
@@ -255,15 +255,18 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext) {
    */
   const uploader = (req: FastifyRequest, id: string) => {
     const header = req.headers[REFRESH_TICKET_HEADER];
-    const job = ctx.libraryRefresh.open(typeof header === "string" ? header : undefined, id);
-    if (job) {
+    const ticket = typeof header === "string" ? header : undefined;
+    const job = ctx.libraryRefresh.open(ticket, id);
+    // A PC sharing DLC an admin asked it for uses the same parts upload, with its own ticket.
+    const dlcJob = job ? null : ctx.dlcShare.open(ticket, id);
+    if (job || dlcJob) {
       requireUser(req);
       const game = ctx.library.get(id);
       if (!game) throw new HttpProblem(404, "Game not found");
-      return { game, job };
+      return { game, job, dlcJob };
     }
     requireAdmin(req);
-    return { game: visibleGame(req, id), job: null };
+    return { game: visibleGame(req, id), job: null, dlcJob: null };
   };
 
   /** How much of an upload in parts has arrived, so the app can carry on after a dropped connection. */
@@ -274,12 +277,13 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext) {
 
   /** One part of the zip, appended at ?offset= (0 starts the upload over). */
   app.put<{ Params: { id: string; upload: string }; Querystring: { offset?: string } }>("/api/games/:id/prepared/parts/:upload", async (req) => {
-    const { job } = uploader(req, req.params.id);
+    const { job, dlcJob } = uploader(req, req.params.id);
     if (!req.body || typeof (req.body as Readable).pipe !== "function") throw new HttpProblem(400, "Send the part as application/octet-stream");
     const file = partFile(req.params.upload);
     const offset = Number(req.query.offset ?? 0);
     if (offset === 0) await removeStaleParts(ctx.config.gamesDir);
     if (job) ctx.libraryRefresh.uploading(job.ticket);
+    if (dlcJob) ctx.dlcShare.uploading(dlcJob.ticket);
     const size = (await stat(file).catch(() => null))?.size ?? 0;
     if (offset !== 0 && offset !== size) {
       (req.body as Readable).resume();
@@ -296,9 +300,19 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.post<{ Params: { id: string; upload: string }; Querystring: { version?: string } }>("/api/games/:id/prepared/parts/:upload/finish", async (req) => {
-    const { game, job } = uploader(req, req.params.id);
+    const { game, job, dlcJob } = uploader(req, req.params.id);
     const file = partFile(req.params.upload);
     if (!(await stat(file).catch(() => null))) throw new HttpProblem(404, "Nothing was uploaded for this game");
+    if (dlcJob) {
+      try {
+        const pkg = await finishDlc(game.id, game.title, dlcJob.names, file);
+        ctx.dlcShare.finish(dlcJob.ticket, pkg.id);
+        return pkg;
+      } catch (err) {
+        ctx.dlcShare.fail(dlcJob.ticket, (err as Error).message);
+        throw err;
+      }
+    }
     if (!job) return finishPrepared(game.id, game.title, file, req.query.version);
     // A refresh: the PC's copy replaces the library's, and the updates and older full copies it
     // makes unnecessary move out too (to .replaced/, like the original).
@@ -312,6 +326,60 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext) {
       ctx.libraryRefresh.fail(job.ticket, (err as Error).message);
       throw err;
     }
+  });
+
+  /**
+   * Puts a PC's shared DLC in the games folder's DLC folder as "<Game> DLC - <names>.zip" and
+   * matches it to its game, so every PC with the game gets Add to game.
+   */
+  async function finishDlc(gameId: string, title: string, names: string[], temp: string) {
+    try {
+      if ((await stat(temp)).size === 0) throw new HttpProblem(400, "The upload was empty");
+      const top = await readdir(ctx.config.gamesDir, { withFileTypes: true });
+      const folder = top.find((e) => e.isDirectory() && DLC_FOLDERS.test(e.name))?.name ?? "DLC";
+      await mkdir(path.join(ctx.config.gamesDir, folder), { recursive: true });
+      const list = names.join(", ");
+      const base = safeFolderName(`${title} DLC - ${list.length > 120 ? `${list.slice(0, 117)}...` : list}`);
+      let name = `${base}.zip`;
+      for (let n = 2; await stat(path.join(ctx.config.gamesDir, folder, name)).catch(() => null); n++) name = `${base} (${n}).zip`;
+      await rename(temp, path.join(ctx.config.gamesDir, folder, name));
+      const source = `${folder}/${name}`;
+      await ctx.library.rescan();
+      const id = gameIdFor(source);
+      if (!ctx.library.get(id, false)) throw new HttpProblem(500, `${source} didn't show up in the library after the upload`);
+      // Named after the game, but the match is made sure of rather than left to the name.
+      ctx.library.setPackage(id, { kind: "dlc", baseGameId: gameId });
+      return ctx.library.get(id)!;
+    } catch (err) {
+      await rm(temp, { force: true });
+      if (err instanceof HttpProblem) throw err;
+      throw new HttpProblem(400, writeProblem(err as NodeJS.ErrnoException));
+    }
+  }
+
+  // ---- Admin: sharing DLC that a PC installed outside LootDen ----------------------------
+
+  /** Games with DLC on a PC that the server doesn't have, and shares under way. */
+  app.get("/api/library/dlc", async (req) => {
+    requireAdmin(req);
+    return { candidates: ctx.dlcShare.candidates(), jobs: ctx.dlcShare.list() };
+  });
+
+  /** Ask a PC to zip the files its DLC added to the game and upload them as a DLC package. */
+  app.post<{ Params: { id: string }; Body: { device?: string } }>("/api/games/:id/share-dlc", async (req) => {
+    const p = requireAdmin(req);
+    try {
+      return ctx.dlcShare.start(req.params.id, String(req.body?.device ?? ""), p.user?.displayName ?? "An admin");
+    } catch (err) {
+      throw new HttpProblem(400, (err as Error).message);
+    }
+  });
+
+  /** The PC couldn't do it; the ticket itself says which share. */
+  app.post<{ Params: { ticket: string }; Body: { message?: string } }>("/api/library/dlc/:ticket/fail", async (req) => {
+    requireUser(req);
+    ctx.dlcShare.fail(req.params.ticket, String(req.body?.message ?? ""));
+    return { ok: true };
   });
 
   // ---- Admin: refreshing library copies from PCs with newer ones ----------------------

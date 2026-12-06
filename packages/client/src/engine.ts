@@ -44,6 +44,7 @@ export { switchSaveSlot, type SaveSlotOptions } from "./saveslots.js";
 export { offlineAllowance, watchPlayTime, type KeptAllowance, type PlayWatchOptions } from "./playtime.js";
 export { findSetup, prepareGame, runLocalSetup, uploadInstalledFolder, type PrepareStep } from "./prepare.js";
 export { applyUpdate, BACKUP_FOLDER, undoUpdate, UpdateMismatchError, updateProblem, type AppliedUpdate, type ApplyUpdateOptions } from "./updates.js";
+export { dlcFiles, dlcReport, dlcToAdd, findGogDlc, localDlc, shareDlc, type FoundDlc, type ShareDlcOptions } from "./dlc.js";
 export { scanStoreGames, STORE_SCANNERS, type StoreScanner } from "./stores/index.js";
 export { StoreGamesCache } from "./stores/cache.js";
 export { steamLibraryCover } from "./stores/steam.js";

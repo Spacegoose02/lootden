@@ -10,6 +10,7 @@ import {
   type PcCommand,
   type PcDisk,
   type PcCopy,
+  type PcDlc,
   type PcInfo,
   type PeerSource,
   type PlaySource,
@@ -41,6 +42,7 @@ interface PcRow {
   moonlight: number;
   stream_games: string;
   copies: string;
+  dlc: string;
   peer_port: number | null;
   peer_key: string | null;
   last_seen: string;
@@ -156,7 +158,7 @@ export class PresenceService {
     const peerKey = this.peerKey(device);
     if (changed) this.onChange();
     // Messages and closes go stale in ten minutes; Send to PC waits a day for the PC to come on.
-    const queue = (this.commands.get(device) ?? []).filter((c) => t - c.at < (c.kind === "install" || c.kind === "refresh-copy" ? 86400_000 : 10 * 60_000));
+    const queue = (this.commands.get(device) ?? []).filter((c) => t - c.at < (c.kind === "install" || c.kind === "refresh-copy" || c.kind === "share-dlc" ? 86400_000 : 10 * 60_000));
     this.commands.delete(device);
     return { commands: queue.map(({ at: _at, ...c }) => c as PcCommand), nextInSeconds: PRESENCE_INTERVAL_SECONDS, peerKey };
   }
@@ -245,13 +247,14 @@ export class PresenceService {
       | { kind: "message"; text: unknown }
       | { kind: "close"; gameId: unknown; text?: unknown }
       | { kind: "install"; gameId: string; title: string }
-      | { kind: "refresh-copy"; gameId: string; title: string; version: string; ticket: string },
+      | { kind: "refresh-copy"; gameId: string; title: string; version: string; ticket: string }
+      | { kind: "share-dlc"; gameId: string; title: string; names: string[]; ticket: string },
   ): PcCommand {
     const known = [...this.live.values()].some((l) => l.device === device) || this.pcRow(device);
     if (!known) throw new Error("No such PC");
     let command: PcCommand;
     if (cmd.kind === "install") command = { id: randomUUID(), kind: "install", gameId: cmd.gameId, title: cmd.title, from };
-    else if (cmd.kind === "refresh-copy") command = { id: randomUUID(), ...cmd, from };
+    else if (cmd.kind === "refresh-copy" || cmd.kind === "share-dlc") command = { id: randomUUID(), ...cmd, from };
     else if (cmd.kind === "message") command = { id: randomUUID(), kind: "message", text: cleanPcMessage(cmd.text), from };
     else {
       const gameId = String(cmd.gameId ?? "");
@@ -324,6 +327,15 @@ export class PresenceService {
         new Date(this.clock()).toISOString(),
         userId,
       );
+    if (pc && Array.isArray(pc.dlc)) {
+      const text = (x: unknown, n: number) => String(x ?? "").trim().slice(0, n);
+      const dlc: PcDlc[] = pc.dlc.slice(0, 500).flatMap((d) => {
+        if (typeof d?.gameId !== "string" || !Array.isArray(d.items)) return [];
+        const items = d.items.slice(0, 100).flatMap((i) => (text(i?.key, 100) && text(i?.name, 200) ? [{ key: text(i.key, 100), name: text(i.name, 200) }] : []));
+        return items.length ? [{ gameId: d.gameId.slice(0, 300), items, shareable: d.shareable === true }] : [];
+      });
+      this.db.prepare("UPDATE pcs SET dlc = ? WHERE name = ?").run(JSON.stringify(dlc), name);
+    }
     if (pc && "peerPort" in pc) {
       const port = Number(pc.peerPort);
       this.db.prepare("UPDATE pcs SET peer_port = ? WHERE name = ?").run(Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : null, name);
@@ -395,6 +407,13 @@ export class PresenceService {
     const cutoff = this.clock() - PRESENCE_TIMEOUT_SECONDS * 1000;
     const rows = this.db.prepare("SELECT name, copies, last_seen FROM pcs").all() as Array<{ name: string; copies: string; last_seen: string }>;
     return rows.map((r) => ({ device: r.name, online: Date.parse(r.last_seen) >= cutoff, copies: json<PcCopy[]>(r.copies, []) }));
+  }
+
+  /** Each PC's DLC installed outside LootDen, as last reported, and whether it's on now. */
+  dlcByPc(): Array<{ device: string; online: boolean; dlc: PcDlc[] }> {
+    const cutoff = this.clock() - PRESENCE_TIMEOUT_SECONDS * 1000;
+    const rows = this.db.prepare("SELECT name, dlc, last_seen FROM pcs").all() as Array<{ name: string; dlc: string; last_seen: string }>;
+    return rows.map((r) => ({ device: r.name, online: Date.parse(r.last_seen) >= cutoff, dlc: json<PcDlc[]>(r.dlc, []) }));
   }
 
   /** PCs that stream this game with Sunshine, best first: on and free, then off (it can be woken), then busy. */

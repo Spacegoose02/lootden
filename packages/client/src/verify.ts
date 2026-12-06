@@ -89,6 +89,31 @@ export async function listGameFiles(gameDir: string): Promise<Array<{ path: stri
   return out;
 }
 
+/**
+ * Files added to or changed in a game's folder since its file list was made: DLC or mods put
+ * in by hand, say. Files games rewrite as they run (settings, logs) don't count as changed.
+ * Null when the install has no file list.
+ */
+export async function changesSinceRecord(gameDir: string): Promise<{ added: string[]; changed: string[] } | null> {
+  const record = await readRecord(gameDir);
+  if (!record) return null;
+  const known = new Map(record.map((f) => [f.path, f]));
+  const added: string[] = [];
+  const changed: string[] = [];
+  for (const rel of await walk(gameDir)) {
+    const f = known.get(rel);
+    if (!f) {
+      added.push(rel);
+      continue;
+    }
+    if (CHANGING.test(rel)) continue;
+    const full = path.join(gameDir, ...rel.split("/"));
+    const size = (await stat(full)).size;
+    if (size !== f.size || (await sampleOf(full, size)) !== f.sample) changed.push(rel);
+  }
+  return { added, changed };
+}
+
 export async function readRecord(gameDir: string): Promise<FileRecord[] | null> {
   try {
     const j = JSON.parse(await readFile(path.join(gameDir, FILES_NAME), "utf8")) as { files?: FileRecord[] };

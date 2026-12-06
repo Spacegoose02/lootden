@@ -105,6 +105,7 @@ import { integrationRoutes } from "./routes/integrations.js";
 import { organizeRoutes } from "./routes/organize.js";
 import { presenceRoutes } from "./routes/presence.js";
 import { LibraryRefresh } from "./catalog/refresh.js";
+import { DlcShare } from "./catalog/dlcshare.js";
 import { ShelfStore } from "./users/shelves.js";
 import { HelperService, type HelperAi } from "./helper/service.js";
 import { helperRoutes } from "./routes/helper.js";
@@ -275,6 +276,8 @@ export function buildContext(config: ServerConfig, db: Db, log: Log, opts: Build
   };
   const libraryRefresh = new LibraryRefresh(library, presence);
   libraryRefresh.onChange = () => live.publish("library");
+  const dlcShare = new DlcShare(library, presence);
+  dlcShare.onChange = () => live.publish("library");
   const denDuty = new DenDutyLink(db, vault, users, family, presence, opts.fetchImpl);
   family.externalLock = (userId) => denDuty.lockFor(userId);
   denDuty.gameTitle = (gameId) => library.get(gameId, false)?.title ?? null;
@@ -327,6 +330,7 @@ export function buildContext(config: ServerConfig, db: Db, log: Log, opts: Build
     family,
     presence,
     libraryRefresh,
+    dlcShare,
     denDuty,
     gameNights,
     screenshots: new ScreenshotWall(db, config.dataDir, users, library),

@@ -16,6 +16,7 @@ export * from "./packages.js";
 import type { KindReason, PackageKind } from "./packages.js";
 export * from "./platforms.js";
 export * from "./presence.js";
+export * from "./dlc.js";
 export * from "./recomps.js";
 export * from "./roblox.js";
 export * from "./truckmods.js";

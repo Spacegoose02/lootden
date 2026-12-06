@@ -129,6 +129,23 @@ yourself when LootDen can't tell the copy is newer, say the game updated itself 
 carries the engine's version rather than the release's. It has to be newer than the library
 copy and at least as new as its newest update.
 
+**Sharing DLC a PC installed itself.** When a PC runs a store's own DLC installer over a
+LootDen game (GOG's, for a DRM-free game you own), the desktop app spots it from the game's
+`goggame-<id>.info` files and tells the server. Admins see it on the **Updates** page under
+**DLC on your PCs**. **Share from <PC>** asks that PC (now, or when it next comes on within a
+day) to zip the files added or changed since LootDen installed the game, and upload them as
+`DLC/<Game> DLC - <names>.zip`, matched to the game. Like a refresh, the PC needs no admin
+profile: the request carries a one-time ticket for that game.
+
+The other PCs with the game then add it by themselves (Profile, App: **Add DLC shared from
+another PC**, on unless switched off), or with **Add to game** on the DLC's page. A PC that
+already has the DLC from the store's installer is left alone. Only DLC files that are already
+on the PC are shared: LootDen doesn't unlock anything.
+
+LootDen needs the list of files it installed the game with to tell which files are the DLC.
+Copies installed before LootDen kept that list, or put elsewhere by a setup program, show as
+can't share; use **Upload to server** on that PC to upload the whole copy instead.
+
 Imports from the download tools keep "Update" or "DLC" in the name, so they land on the
 Updates page instead of replacing the game.
 
