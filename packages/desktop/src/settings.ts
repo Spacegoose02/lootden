@@ -61,6 +61,8 @@ export interface DesktopSettings {
   stardewGameDir?: string;
   /** Match the Mods folder to the shared Stardew mod set before the game starts (on unless switched off). */
   stardewAutoSync?: boolean;
+  /** Add DLC that another PC shared to the games installed here (on unless switched off). */
+  autoAddDlc?: boolean;
   /** Also switch off Stardew mods that aren't in the shared set, so every PC loads the same mods (on unless switched off). */
   stardewStrict?: boolean;
   /** Sunshine's web login on this PC (the password sealed with the OS keychain when it can be), and the LootDen games added to it. */

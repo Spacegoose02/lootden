@@ -95,6 +95,12 @@ export function AppOptions() {
             <input type="checkbox" checked={opts.autoUpdate} onChange={(e) => void set({ autoUpdate: e.target.checked })} />
             Install app updates automatically
           </label>
+          {opts.autoAddDlc !== undefined && (
+            <label className="check">
+              <input type="checkbox" checked={opts.autoAddDlc} onChange={(e) => void set({ autoAddDlc: e.target.checked })} />
+              Add DLC shared from another PC to the games installed here
+            </label>
+          )}
           {opts.handheld && (
             <label className="field">
               <span className="field-label">Handheld mode</span>

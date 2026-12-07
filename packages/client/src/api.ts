@@ -160,6 +160,10 @@ export class GameServerClient {
   failRefresh(ticket: string, message: string) {
     return this.json<{ ok: true }>(`/api/library/refresh/${encodeURIComponent(ticket)}/fail`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
   }
+  /** Tells the server a DLC share it asked this PC for can't be done. */
+  failDlcShare(ticket: string, message: string) {
+    return this.json<{ ok: true }>(`/api/library/dlc/${encodeURIComponent(ticket)}/fail`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+  }
   /**
    * Uploads a zipped game in parts. `ticket` is a library refresh's one-time ticket, which lets
    * the upload through without an admin profile.

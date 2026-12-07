@@ -45,6 +45,12 @@ export interface PcReport {
    * when a PC holds a newer copy than the library (see LibraryRefresh).
    */
   copies?: PcCopy[];
+  /**
+   * DLC installed on this PC for LootDen games that LootDen didn't put there (found from the
+   * game's own files, such as GOG's goggame-<id>.info), so admins can share it with the
+   * other PCs (see DlcShare).
+   */
+  dlc?: PcDlc[];
   /** The port this PC shares installed games on (LAN copies), or null when sharing is off. */
   peerPort?: number | null;
 }
@@ -69,6 +75,19 @@ export interface PcCopy {
   fromExe?: boolean;
 }
 
+/** DLC on a PC for one LootDen game, installed outside LootDen (from the game's own store installer). */
+export interface PcDlc {
+  gameId: string;
+  /** Each DLC: a stable key ("gog:1234567890") and its name. */
+  items: Array<{ key: string; name: string }>;
+  /**
+   * LootDen knows which files the DLC added (it has the list of files the game was installed
+   * with), so it can upload just those. False for copies installed before LootDen kept that
+   * list, or put somewhere else by a setup program.
+   */
+  shareable: boolean;
+}
+
 /** POST /api/me/presence: the desktop app's heartbeat. */
 export interface PresenceReport {
   device: string;
@@ -87,7 +106,37 @@ export type PcCommand =
    * in place of the library's older copy. `ticket` lets the upload through without an admin
    * profile signed in on that PC; it works once, for this game only.
    */
-  | { id: string; kind: "refresh-copy"; gameId: string; title: string; version: string; ticket: string; from: string };
+  | { id: string; kind: "refresh-copy"; gameId: string; title: string; version: string; ticket: string; from: string }
+  /**
+   * Share DLC: zip the files this PC's DLC added to the game and upload them as a DLC package,
+   * so the other PCs can add it. `ticket` works once, for this game only.
+   */
+  | { id: string; kind: "share-dlc"; gameId: string; title: string; names: string[]; ticket: string; from: string };
+
+/** A library game with DLC installed on a household PC that the server doesn't have yet. */
+export interface DlcCandidate {
+  gameId: string;
+  title: string;
+  coverUrl: string | null;
+  /** The DLC the server is missing, from all PCs. */
+  dlc: Array<{ key: string; name: string }>;
+  /** PCs that have some of it; shareable ones can upload it. */
+  pcs: Array<{ device: string; online: boolean; shareable: boolean; names: string[] }>;
+}
+
+/** A DLC share an admin started: where it's at. */
+export interface DlcShareJob {
+  ticket: string;
+  gameId: string;
+  title: string;
+  device: string;
+  names: string[];
+  state: "waiting" | "uploading" | "done" | "failed";
+  message: string | null;
+  startedAt: string;
+  /** The new DLC package's id once it's on the server. */
+  packageId: string | null;
+}
 
 /** A library game that a household PC has a newer copy of than the server does. */
 export interface RefreshCandidate {

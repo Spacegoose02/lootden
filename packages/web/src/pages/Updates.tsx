@@ -5,6 +5,7 @@ import { api, formatBytes } from "../api";
 import { useAuth } from "../auth";
 import { Cover } from "../components/Cover";
 import { RefreshFromPc } from "../components/RefreshFromPc";
+import { DlcFromPc } from "../components/DlcFromPc";
 import { KindBadge, UpdateActions, useInstalled, versionLabel, versionProblem } from "../components/UpdateActions";
 
 type Filter = "all" | "ready" | "updates" | "dlc" | "only";
@@ -63,6 +64,7 @@ export function Updates() {
         Patches and DLC on the server, apart from full games. Apply one to a game installed on this PC; the files it replaces are kept so it can be undone.
       </p>
       {me?.role === "admin" && <RefreshFromPc />}
+      {me?.role === "admin" && <DlcFromPc />}
       <div className="tabs">
         {(
           [

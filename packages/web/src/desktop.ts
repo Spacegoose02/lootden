@@ -286,11 +286,13 @@ export interface AppSettings {
   overlay?: "view-menu" | "guide" | "off";
   /** Back up other stores' games' saves after playing (newer apps only). */
   storeSaves?: boolean;
+  /** Add DLC shared from another PC to the games installed here (newer apps only). */
+  autoAddDlc?: boolean;
   discordEnabled?: boolean;
   discordClientId?: string;
 }
 
-export type AppSettingsPatch = Partial<Pick<AppSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay" | "discordEnabled" | "discordClientId">>;
+export type AppSettingsPatch = Partial<Pick<AppSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay" | "autoAddDlc" | "discordEnabled" | "discordClientId">>;
 
 export interface StoreSavesState {
   /** The game's name in Ludusavi's list, when found. */
