@@ -290,9 +290,13 @@ export interface AppSettings {
   autoAddDlc?: boolean;
   discordEnabled?: boolean;
   discordClientId?: string;
+  /** Windows, newer apps only: Hue Sync starts with games. `hueSyncExe` is the picked program ("" finds it), `hueSyncFound` where it was found. */
+  hueSyncEnabled?: boolean;
+  hueSyncExe?: string;
+  hueSyncFound?: string;
 }
 
-export type AppSettingsPatch = Partial<Pick<AppSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay" | "autoAddDlc" | "discordEnabled" | "discordClientId">>;
+export type AppSettingsPatch = Partial<Pick<AppSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay" | "autoAddDlc" | "discordEnabled" | "discordClientId" | "hueSyncEnabled" | "hueSyncExe">>;
 
 export interface StoreSavesState {
   /** The game's name in Ludusavi's list, when found. */
@@ -534,6 +538,8 @@ export interface DesktopBridge {
   toggleFullscreen(): Promise<boolean>;
   /** Tray, start-up and update options (missing in apps before 0.9.1). */
   appSettings?(patch?: AppSettingsPatch): Promise<AppSettings>;
+  /** Picks Hue Sync's program (newer Windows apps only). */
+  pickHueSync?(): Promise<string | null>;
   /** The in-game menu over a running game (apps from 0.29): its buttons, and being told when it opens or closes. */
   overlay?(action: "state" | "resume" | "dismiss" | "pause" | "screenshot" | "close" | "browser", gameId?: string): Promise<OverlayState | { gameId: string; suspended: boolean } | null | void>;
   onOverlay?(cb: (s: OverlayState) => void): () => void;

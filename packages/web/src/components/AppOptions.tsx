@@ -169,6 +169,37 @@ export function AppOptions() {
               )}
             </div>
           )}
+          {opts.hueSyncEnabled !== undefined && (
+            <div className="field">
+              <label className="check">
+                <input type="checkbox" checked={opts.hueSyncEnabled} onChange={(e) => void set({ hueSyncEnabled: e.target.checked })} />
+                Sync my Philips Hue lights while I play (starts Hue Sync with a game and closes it after)
+              </label>
+              {opts.hueSyncEnabled && (
+                <div className="inline wrap">
+                  <span className={opts.hueSyncExe || opts.hueSyncFound ? "muted small" : "error small"}>{opts.hueSyncExe || opts.hueSyncFound || "Hue Sync isn't installed in the usual place"}</span>
+                  {bridge.pickHueSync && (
+                    <button className="small" onClick={() => run(async () => {
+                      const exe = await bridge.pickHueSync!();
+                      if (exe) await set({ hueSyncExe: exe });
+                    })}>
+                      Choose…
+                    </button>
+                  )}
+                  {opts.hueSyncExe && (
+                    <button className="small" onClick={() => void set({ hueSyncExe: "" })}>
+                      Find it automatically
+                    </button>
+                  )}
+                </div>
+              )}
+              {opts.hueSyncEnabled && (
+                <small className="muted">
+                  Needs the Hue Sync app for PC. In Hue Sync, pick your entertainment area and Game mode once, and turn on "Start light sync automatically when Hue Sync opens" in its settings. LootDen opens Hue Sync when a game starts (restarting it if it's open) and closes it when the last game closes, so it can put your lights back.
+                </small>
+              )}
+            </div>
+          )}
         </div>
       )}
       {desktop.setLaunchScripts && <EveryGameScripts />}
