@@ -214,6 +214,29 @@ describe("now playing", () => {
     await app.close();
   });
 
+  it("only copies games over the LAN from PCs an admin or the asking person uses", async () => {
+    const { app, ctx } = await makeApp(root);
+    const admin = await person(app, ctx, "boss", { role: "admin" });
+    const ann = await person(app, ctx, "ann");
+    const bob = await person(app, ctx, "bob");
+    const portal = ctx.library.list({}).find((g) => /portal/i.test(g.title))!;
+    const version = portal.version ?? "1.0";
+    const share = (who: { headers: Record<string, string> }, device: string) =>
+      app.inject({ method: "POST", url: "/api/me/presence", headers: who.headers, payload: { device, playing: [], pc: { addresses: ["192.168.1.30"], copies: [{ gameId: portal.id, version }], peerPort: 47631 } } });
+    const ask = (who: { headers: Record<string, string> }) =>
+      app.inject({ method: "POST", url: `/api/games/${portal.id}/peer-source`, headers: who.headers, payload: { device: "NEW-PC" } });
+
+    // Bob's PC says it has the game: Ann's PC doesn't copy from it (it could send anything).
+    assert.equal((await share(bob, "BOB-PC")).statusCode, 200);
+    assert.equal((await ask(ann)).statusCode, 404);
+    // Bob's own other PC may.
+    assert.equal((await ask(bob)).json().device, "BOB-PC");
+    // A PC an admin uses shares with everyone.
+    assert.equal((await share(admin, "DEN-PC")).statusCode, 200);
+    assert.equal((await ask(ann)).json().device, "DEN-PC");
+    await app.close();
+  });
+
   it("builds magic packets and reads MAC addresses", () => {
     assert.equal(cleanMac("AA-BB-CC-DD-EE-FF"), "aa:bb:cc:dd:ee:ff");
     assert.equal(cleanMac("00:00:00:00:00:00"), null);

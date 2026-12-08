@@ -71,9 +71,9 @@ export function presenceRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /**
-   * LAN copies: a PC in the house that has this game installed (at the library's version) and
-   * shares it, with a ticket for the asking PC. 404 when no PC can, and the app downloads from
-   * the server as usual.
+   * LAN copies: a PC in the house that has this game installed (at the library's version),
+   * shares it, and was last signed in by an admin or the asking person, with a ticket for the
+   * asking PC. 404 when no PC can, and the app downloads from the server as usual.
    */
   app.post<{ Params: { id: string }; Body: { device?: string } }>("/api/games/:id/peer-source", async (req) => {
     const p = requireUser(req);
@@ -81,7 +81,7 @@ export function presenceRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!game || (p.kidMode && game.kidSafe !== true)) throw new HttpProblem(404, "No such game");
     const device = String(req.body?.device ?? "").trim().slice(0, 100);
     if (!device) throw new HttpProblem(400, "device is required");
-    const source = ctx.presence.peerSource(game.id, device, game.version ?? null);
+    const source = ctx.presence.peerSource(game.id, device, game.version ?? null, p.user?.id ?? null);
     if (!source) throw new HttpProblem(404, "No PC on the network has this game to share");
     return source;
   });
