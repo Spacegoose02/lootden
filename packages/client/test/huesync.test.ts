@@ -37,6 +37,11 @@ describe("Hue Sync", () => {
     assert.equal(cleanHueSyncPath("HueSync.exe"), "");
     assert.equal(cleanHueSyncPath("C:\\Tools\\sync.bat"), "");
     assert.equal(cleanHueSyncPath(undefined), "");
+    // Never a program on another computer, which LootDen would then start with every game.
+    assert.equal(cleanHueSyncPath("\\\\nas\\share\\HueSync.exe"), "");
+    assert.equal(cleanHueSyncPath("\\\\?\\UNC\\nas\\share\\HueSync.exe"), "");
+    assert.equal(cleanHueSyncPath("\\\\.\\C:\\HueSync.exe"), "");
+    assert.equal(cleanHueSyncPath("D:\\Apps\\Hue Sync\\HueSync.exe"), "D:\\Apps\\Hue Sync\\HueSync.exe");
   });
 
   it("matches Hue Sync's processes by path, any case", () => {
