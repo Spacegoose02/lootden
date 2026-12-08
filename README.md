@@ -303,7 +303,8 @@ both are set).
 | `LootDen-<version>-portable.exe` | Windows, no install |
 | `LootDen-<version>-linux-*.AppImage`, `.deb` | Linux |
 
-The builds aren't code-signed, so Windows SmartScreen will warn (More info, Run anyway).
+Windows builds from releases that were signed (see [docs/SIGNING.md](docs/SIGNING.md)) show a
+verified publisher. Older or unsigned builds make SmartScreen warn (More info, Run anyway).
 zip and 7z work out of the box; RAR needs a full 7-Zip installed (`7zz` or `p7zip-full`
 on Linux). The `.deb` doesn't update itself; the other builds do.
 

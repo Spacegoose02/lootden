@@ -50,6 +50,14 @@ jobs:
           - os: ubuntu-latest
             target: linux
     runs-on: ${{ matrix.os }}
+    env:
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+      AZURE_SIGNING_PUBLISHER: ${{ secrets.AZURE_SIGNING_PUBLISHER }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,6 +66,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Windows builds are signed with Azure Artifact Signing when the AZURE_* secrets exist
+      # (docs/SIGNING.md). Without them the build is unsigned, as before, and SmartScreen warns.
+      - if: matrix.target == 'win' && env.AZURE_CLIENT_SECRET != ''
+        run: node scripts/azure-signing.mjs packages/desktop/package.json
+      - if: matrix.target == 'win' && env.AZURE_CLIENT_SECRET == ''
+        run: echo "::warning::No AZURE_CLIENT_SECRET secret, so the Windows builds are unsigned and SmartScreen will warn."
       - run: npm run dist:${{ matrix.target }} -w @lootden/desktop
       - run: npm run package:${{ matrix.target }} -w @lootden/client
       # The CLI needs the 7za beside it, so ship each platform folder as one archive.
