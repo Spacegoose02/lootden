@@ -75,6 +75,8 @@ export interface DesktopSettings {
   allowedPrograms?: string[];
   /** "Playing …" on Discord, through a Discord application's id. */
   discord?: { enabled: boolean; clientId: string };
+  /** Windows: start Philips Hue Sync (the PC app) when a game starts and close it when the last game closes. "" exe means found by itself. */
+  hueSync?: { enabled: boolean; exe: string };
   /** A full-screen picture of the game while it loads: "handheld" only in handheld mode. */
   splash?: "off" | "handheld" | "on";
   /** Ctrl+Shift+P (or the game page) pauses and resumes the running game. */

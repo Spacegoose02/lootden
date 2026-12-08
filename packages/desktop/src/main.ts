@@ -147,6 +147,9 @@ import {
   newCustomApp,
   probeThisPc,
   type FoundLauncher,
+  cleanHueSyncPath,
+  findHueSync,
+  HueSyncControl,
 } from "@lootden/client";
 import {
   ARCADE_PLATFORM,
@@ -622,6 +625,7 @@ function markRunning(gameId: string, title: string, source: PlaySource, stop?: A
   lastPlayingNow = [...nowRunning.values()].map((r) => r.game);
   updateScreenshotKey(true);
   updateDiscord();
+  updateHueSync();
   scheduleHeartbeat(1000);
 }
 
@@ -742,6 +746,22 @@ function updateDiscord(): void {
   if (!d?.enabled || !d.clientId) return;
   const g = [...nowRunning.values()].pop()?.game;
   void discord.set(d.clientId, g ? { title: g.title, startedAt: Date.parse(g.startedAt), detail: g.source === "store" ? `via ${g.store ?? "LootDen"}` : undefined } : null).catch(() => {});
+}
+
+const hueSync = new HueSyncControl();
+
+/** Hue Sync's program on this PC: the one picked, else where the installer puts it. */
+function hueSyncExe(): string {
+  const h = settings.get().hueSync;
+  return h?.exe || findHueSync();
+}
+
+/** Hue Sync syncs the lights while any game runs, when switched on (Windows). */
+function updateHueSync(): void {
+  if (process.platform !== "win32") return;
+  const on = !!settings.get().hueSync?.enabled;
+  if (!on && !hueSync.active) return;
+  void hueSync.update(hueSyncExe(), on && nowRunning.size > 0, (err) => send({ type: "warning", message: `Hue Sync: ${err.message}` }));
 }
 
 /** Closes the launch splash when its game stops. */
@@ -1344,6 +1364,7 @@ function send(payload: object): void {
     splashes.delete(p.gameId);
     if (runningDirs.delete(p.gameId)) updateSuspendKey();
     updateDiscord();
+    updateHueSync();
   }
   if (p.type === "playing" || p.type === "stopped") {
     refreshTray();
@@ -2222,6 +2243,13 @@ function registerIpc(): void {
     const r = await dialog.showOpenDialog(win!, { title: "Program or script to start", defaultPath: dir, properties: ["openFile"], filters });
     if (r.canceled || !r.filePaths[0]) return null;
     return dir ? relTo(dir, r.filePaths[0]) : r.filePaths[0];
+  });
+
+  /** Picks Hue Sync's program when it isn't where the installer usually puts it. */
+  ipcMain.handle("gm:pickHueSync", async (e) => {
+    fromServer(e);
+    const r = await dialog.showOpenDialog(win!, { title: "Where is Hue Sync? (HueSync.exe)", defaultPath: hueSyncExe() || undefined, properties: ["openFile"], filters: [{ name: "Programs", extensions: ["exe"] }] });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   });
 
   ipcMain.handle("gm:suspend", async (e, gameId?: string) => {
@@ -3605,7 +3633,7 @@ function registerIpc(): void {
     await shell.openPath((await findInstalled(gameId)).dir);
   });
 
-  ipcMain.handle("gm:appSettings", (e, patch?: Partial<Pick<DesktopSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay" | "autoAddDlc">> & { discordEnabled?: boolean; discordClientId?: string }) => {
+  ipcMain.handle("gm:appSettings", (e, patch?: Partial<Pick<DesktopSettings, "closeToTray" | "autoUpdate" | "openAtLogin" | "handheld" | "fullscreen" | "browserLinks" | "splash" | "suspendKey" | "storeSaves" | "overlay" | "autoAddDlc">> & { discordEnabled?: boolean; discordClientId?: string; hueSyncEnabled?: boolean; hueSyncExe?: string }) => {
     fromServer(e);
     if (patch) {
       const clean: Partial<DesktopSettings> = {};
@@ -3621,6 +3649,14 @@ function registerIpc(): void {
           clientId: typeof patch.discordClientId === "string" ? cleanDiscordId(patch.discordClientId) : was.clientId,
         };
         if (typeof patch.discordClientId === "string" && patch.discordClientId.trim() && !clean.discord.clientId) throw new Error("A Discord application id is a long number, from discord.com/developers");
+      }
+      if (typeof patch.hueSyncEnabled === "boolean" || typeof patch.hueSyncExe === "string") {
+        const was = settings.get().hueSync ?? { enabled: false, exe: "" };
+        clean.hueSync = {
+          enabled: typeof patch.hueSyncEnabled === "boolean" ? patch.hueSyncEnabled : was.enabled,
+          exe: typeof patch.hueSyncExe === "string" ? cleanHueSyncPath(patch.hueSyncExe) : was.exe,
+        };
+        if (typeof patch.hueSyncExe === "string" && patch.hueSyncExe.trim() && !clean.hueSync.exe) throw new Error("Pick HueSync.exe, the Hue Sync program");
       }
       for (const k of ["closeToTray", "autoUpdate", "openAtLogin", "fullscreen"] as const) if (typeof patch[k] === "boolean") clean[k] = patch[k];
       if (patch.handheld && ["auto", "on", "off"].includes(patch.handheld)) clean.handheld = patch.handheld;
@@ -3640,6 +3676,7 @@ function registerIpc(): void {
         if (!clean.discord.enabled || !clean.discord.clientId) discord.close();
         else updateDiscord();
       }
+      if (clean.hueSync) updateHueSync();
       if ("suspendKey" in clean) updateSuspendKey();
       if (clean.overlay) {
         padWatch.stop();
@@ -3656,6 +3693,7 @@ function registerIpc(): void {
       autoAddDlc: s.autoAddDlc !== false,
       discordEnabled: !!s.discord?.enabled,
       discordClientId: s.discord?.clientId ?? "",
+      ...(process.platform === "win32" ? { hueSyncEnabled: !!s.hueSync?.enabled, hueSyncExe: s.hueSync?.exe ?? "", hueSyncFound: findHueSync() } : {}),
       closeToTray: s.closeToTray,
       autoUpdate: s.autoUpdate,
       openAtLogin: s.openAtLogin,

@@ -27,6 +27,7 @@ export {
 export { findExecutable, launchAndTrack, listProcesses, processesIn, saveExecutable } from "./launcher.js";
 export { backupStoreSaves, findStoreSaves, restoreStoreSaves, type SaveLocation } from "./storesaves.js";
 export { commandFor, isLaunchUrl, launchActionAndTrack, runLaunchSteps, stepTarget, suspendProcesses, type Spawner } from "./launchactions.js";
+export { cleanHueSyncPath, findHueSync, hueSyncCandidates, HueSyncControl, hueSyncPids, type HueSyncDeps } from "./huesync.js";
 export { firstExisting, pcReport, runningStoreGames, streamingPaths } from "./presence.js";
 export { missingSunshineApps, moonlightCommand, streamWithMoonlight, sunshineAppFor, syncSunshine } from "./streaming.js";
 export { isRobloxPlayer, RobloxLogWatcher, setRobloxFullscreen, trackRoblox, withFullscreen } from "./roblox.js";

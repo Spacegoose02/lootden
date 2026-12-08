@@ -123,6 +123,10 @@ installs games from it on any PC in the house.
 - **Discord status, launch splash and pause**: show what you're playing on Discord, cover the screen
   with the game's art while it loads (handheld mode or always), and pause a running game with
   Ctrl+Shift+P or the Pause button. Each one is switched on or off under Profile, This computer.
+- **Philips Hue Sync while you play** (Windows): LootDen opens the Hue Sync PC app when a game
+  starts and closes it when the last game closes, so the lights sync only while you play. Turn on
+  Hue Sync's own "Start light sync automatically when Hue Sync opens" and leave it in Game mode.
+  Under Profile, This computer.
 - **Game achievements** from Steam, Xbox (OpenXBL) and RetroAchievements (for emulated games) on
   each game's page, with rarity, a profile summary and a family "Achievement hunters" board.
 - **Play history**: every session per game (when, which PC, how long), and charts of play time per

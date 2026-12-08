@@ -140,6 +140,7 @@ const bridge = {
   goOffline: () => ipcRenderer.invoke("gm:goOffline"),
   toggleFullscreen: () => ipcRenderer.invoke("gm:toggleFullscreen"),
   appSettings: (patch?: object) => ipcRenderer.invoke("gm:appSettings", patch),
+  pickHueSync: () => ipcRenderer.invoke("gm:pickHueSync"),
   appUpdate: (action?: "status" | "check" | "install") => ipcRenderer.invoke("gm:appUpdate", action),
   quit: () => ipcRenderer.invoke("gm:quit"),
   titleBarColors: (color: string, symbolColor: string) => ipcRenderer.invoke("gm:titleBarColors", color, symbolColor),
