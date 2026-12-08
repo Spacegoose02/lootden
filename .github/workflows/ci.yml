@@ -19,12 +19,24 @@ jobs:
       - run: npm run build -w @lootden/desktop
 
   docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t lootden-smoke .
+      # The arm64 image (Synology, Raspberry Pi) is built and started under QEMU.
+      - if: matrix.platform != 'linux/amd64'
+        uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: lootden-smoke
       # Starts it as root and as Unraid's 99:100 and waits for /api/health.
-      - run: sh scripts/docker-smoke.sh lootden-smoke
+      - run: sh scripts/docker-smoke.sh lootden-smoke ${{ matrix.platform }}
 
   android:
     runs-on: ubuntu-latest

@@ -229,6 +229,10 @@ docker run -d --name lootden -p 8080:8080 \
   ghcr.io/spacegoose02/lootden:latest
 ```
 
+The image is published for `linux/amd64` and `linux/arm64`, so the same tag runs on x86 servers,
+ARM Synology NAS models and a Raspberry Pi 4 or 5 with a 64-bit OS. Docker picks the right one.
+32-bit ARM (`armv7`) isn't built.
+
 ### Unraid
 
 Docker tab, Add Container:
@@ -454,7 +458,7 @@ New release sources go in `packages/server/src/sources/adapters/`, see
 
 To release, bump the version in every `package.json`, `package-lock.json` and
 `packages/server/src/app.ts`, then push a `v*` tag. GitHub Actions publishes the image to
-`ghcr.io/spacegoose02/lootden` and attaches the desktop apps, Android app, CLI and Playnite
+`ghcr.io/spacegoose02/lootden` for amd64 and arm64 and attaches the desktop apps, Android app, CLI and Playnite
 plugin to a GitHub release.
 
 ## Notes
