@@ -133,6 +133,30 @@ const SECURITY_HEADERS = {
   "referrer-policy": "strict-origin-when-cross-origin",
 };
 
+/**
+ * The web UI's Content-Security-Policy, sent with its HTML page. Scripts only from LootDen
+ * itself (the built UI has no inline scripts and no eval), so an injected <script> or event
+ * handler doesn't run. Covers, screenshots and trailers come from many sites (and plain http on
+ * a LAN), so images and video stay open; frames are LootDen's own (manuals, in-browser play)
+ * and YouTube trailers. The play pages and emulators are served by their own routes, not this.
+ */
+export const WEB_UI_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: http: https:",
+  "media-src 'self' data: blob: http: https:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'self' https://www.youtube-nocookie.com",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
+
 /** Play pages for games whose browser emulator needs cross-origin isolation (PS2 through TabStationToo). */
 function isolatedPlayPage(ctx: AppContext, id: string): boolean {
   const game = ctx.library.get(id);
@@ -484,13 +508,19 @@ export function buildApp(config: ServerConfig, db: Db, opts: BuildOptions = {}):
 
   const webDir = opts.webDir;
   if (webDir && existsSync(path.join(webDir, "index.html"))) {
-    app.register(fastifyStatic, { root: webDir });
+    app.register(fastifyStatic, {
+      root: webDir,
+      setHeaders: (res, file) => {
+        if (file.endsWith(".html")) res.header("content-security-policy", WEB_UI_CSP);
+      },
+    });
     // Client-side routing: unknown non-API paths get the app shell.
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith("/api/") || req.method !== "GET") return reply.code(404).send({ error: "Not found" });
       // A PS2 game's play page holds the emulator's frame, which is only isolated when this page is.
       const play = /^\/play\/([^/?#]+)/.exec(req.url);
       if (play && isolatedPlayPage(ctx, decodedPath(play[1]!))) reply.headers(PLAY_PAGE_ISOLATION_HEADERS);
+      reply.header("content-security-policy", WEB_UI_CSP);
       return reply.sendFile("index.html");
     });
   }
