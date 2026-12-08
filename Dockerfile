@@ -1,7 +1,11 @@
-# LootDen server image (API + web UI).
+# LootDen server image (API + web UI), published for linux/amd64 and linux/arm64.
 # Build: docker build -t lootden .
+# Both: docker buildx build --platform linux/amd64,linux/arm64 -t lootden .
 
-FROM node:22-alpine AS build
+# The build stage runs on the builder's own platform: its output (JavaScript and the web bundle)
+# is the same on every architecture, and running Vite and tsc under emulation would be slow.
+# The server's runtime dependencies are plain JavaScript, so the final stage needs no compiler.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
