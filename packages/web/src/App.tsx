@@ -1,37 +1,57 @@
-import { Screenshots } from "./pages/Screenshots";
-import { GameNight } from "./pages/GameNight";
-import { useEffect, useRef, type ReactNode } from "react";
+import { lazy, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth";
 import { Layout } from "./components/Layout";
+import { PageLoading } from "./components/Boundary";
 import { installSpatialNavigation } from "./gamepad";
-import { Apps } from "./pages/Apps";
-import { Browser } from "./pages/Browser";
-import { DeviceApps } from "./pages/DeviceApps";
-import { Wishlist } from "./pages/Wishlist";
-import { Requests } from "./pages/Requests";
-import { Calendar } from "./pages/Calendar";
-import { Discover } from "./pages/Discover";
-import { DiscoverGame } from "./pages/DiscoverGame";
-import { StoreGame } from "./pages/StoreGame";
-import { Downloads } from "./pages/Downloads";
-import { Emulation, EmulationSystem } from "./pages/Emulation";
-import { EmulatorSetup } from "./pages/EmulatorSetup";
-import { PlayInBrowser } from "./pages/PlayInBrowser";
 import { GameDetail } from "./pages/GameDetail";
 import { Home } from "./pages/Home";
 import { Library } from "./pages/Library";
-import { Updates } from "./pages/Updates";
 import { Login } from "./pages/Login";
-import { News } from "./pages/News";
-import { Profile } from "./pages/Profile";
-import { Settings } from "./pages/Settings";
 import { useTheme } from "./theme";
+
+/**
+ * Pages other than Home, Library and a game's page load the first time they're opened, so the
+ * app starts with a fraction of the code. They're fetched in the background once the first page
+ * is up (see preloadPages), so moving around stays instant.
+ */
+const loaders: Array<() => Promise<unknown>> = [];
+function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
+  loaders.push(load);
+  return lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
+}
+
+const Apps = page(() => import("./pages/Apps"), "Apps");
+const Browser = page(() => import("./pages/Browser"), "Browser");
+const DeviceApps = page(() => import("./pages/DeviceApps"), "DeviceApps");
+const Wishlist = page(() => import("./pages/Wishlist"), "Wishlist");
+const Requests = page(() => import("./pages/Requests"), "Requests");
+const Calendar = page(() => import("./pages/Calendar"), "Calendar");
+const Discover = page(() => import("./pages/Discover"), "Discover");
+const DiscoverGame = page(() => import("./pages/DiscoverGame"), "DiscoverGame");
+const StoreGame = page(() => import("./pages/StoreGame"), "StoreGame");
+const Downloads = page(() => import("./pages/Downloads"), "Downloads");
+const Emulation = page(() => import("./pages/Emulation"), "Emulation");
+const EmulationSystem = page(() => import("./pages/Emulation"), "EmulationSystem");
+const EmulatorSetup = page(() => import("./pages/EmulatorSetup"), "EmulatorSetup");
+const PlayInBrowser = page(() => import("./pages/PlayInBrowser"), "PlayInBrowser");
+const Updates = page(() => import("./pages/Updates"), "Updates");
+const News = page(() => import("./pages/News"), "News");
+const Profile = page(() => import("./pages/Profile"), "Profile");
+const Settings = page(() => import("./pages/Settings"), "Settings");
+const Screenshots = page(() => import("./pages/Screenshots"), "Screenshots");
+const GameNight = page(() => import("./pages/GameNight"), "GameNight");
+
+/** Fetches every other page's code when the browser is idle after the first page has drawn. */
+function preloadPages() {
+  const idle = (fn: () => void) => ("requestIdleCallback" in window ? window.requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500));
+  setTimeout(() => idle(() => loaders.forEach((l) => void l().catch(() => {}))), 1500);
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <p className="muted center">Loading…</p>;
+  if (loading) return <PageLoading />;
   if (!me) return <Navigate to={`/login?returnTo=${encodeURIComponent(location.pathname)}`} replace />;
   return <>{children}</>;
 }
@@ -43,6 +63,7 @@ export function App() {
   const back = useRef(() => navigate(-1));
   back.current = () => navigate(-1);
   useEffect(() => installSpatialNavigation(() => back.current()), []);
+  useEffect(preloadPages, []);
 
   return (
     <Routes>

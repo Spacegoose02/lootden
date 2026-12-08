@@ -3,6 +3,7 @@ import { PLATFORMS } from "@lootden/shared";
 import { api, formatBytes, type DirectPackage, type LinkCheck } from "../api";
 import { ImportMeter } from "../pages/Downloads";
 import { useLive } from "../live";
+import { usePolling } from "../polling";
 
 const STATUS: Record<DirectPackage["status"], { label: string; tone: "go" | "wait" | "ok" | "bad" | "muted" }> = {
   queued: { label: "Queued", tone: "wait" },
@@ -37,10 +38,9 @@ export function LinkDownloads({ onMessage }: { onMessage: (m: string) => void })
   useLive("downloads", () => void load());
   useEffect(() => {
     void load();
-    const t = setInterval(load, 2000);
-    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  usePolling(load, 2000);
 
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);

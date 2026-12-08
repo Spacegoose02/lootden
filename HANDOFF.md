@@ -905,3 +905,28 @@ Hiding a game now keeps it off every Home row (Continue playing, Play on your Xb
 play, store rows, the Featured banner and the resume hero); Home used to ignore hide marks, so
 a hidden Xbox console game kept showing (#195). The library's Show hidden checkbox is now a
 menu with **Only hidden games**, so hidden games are easy to find and unhide.
+
+## Speed and polish (0.46.x)
+
+- **Web UI size.** Pages other than Home, Library and a game's page are split out (`App.tsx`,
+  `page()`) and fetched in the background once the first page is up; truck/Stardew mods and the
+  arcade lobby load with the games that show them (`components/LazyPanels.tsx`). React and the
+  router are their own `vendor` chunk. The build writes `.br`/`.gz` copies (`web/precompress.ts`)
+  that the server sends as they are (`preCompressed`), and `assets/` files are cached for a year
+  (`immutable`), since their names carry a content hash. After a deploy, a page asking for a
+  removed chunk reloads once (`components/Boundary.tsx`, `watchForNewBuild`).
+- **API compression.** `server/src/http/compress.ts` brotli/gzips JSON and other text over 1 KB.
+  Streams (game files, images, `/api/events`) are untouched.
+- **Library list cache.** `Library.summaries()` keeps every entry's summary until a scan, any
+  database write (`total_changes()`) or a verdict/version rebuild. 3,000 games: a library visit
+  went from about 31 ms to 3 ms of server work.
+- **Big grids.** `.card-cell` and list rows use `content-visibility: auto`, so off-screen cards
+  aren't drawn. The cell's 40px padding/negative margin keeps the hover glow from being clipped.
+- **States.** `components/Boundary.tsx` catches a page that fails to draw (Back / Reload);
+  `components/States.tsx` has `CoverSkeletons`, `RowSkeletons`, `LoadError` (with Try again) and
+  `EmptyState`, used on Home, Library, a game's page and Downloads.
+- **Polling.** `usePolling` (`web/src/polling.ts`) stops timers while the window is hidden and
+  catches up on return. The arcade lobby keeps asking while you're in a race; play-time checks
+  and store sign-in waits are unchanged on purpose.
+- **Reduced motion.** One rule at the end of `styles.css` stops every animation and transition
+  when the system asks for less motion; scripts use `scrollBehavior()` from `web/src/motion.ts`.

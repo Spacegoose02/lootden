@@ -10,13 +10,11 @@ import { GameAchievementsPanel } from "../components/Achievements";
 import { MarkButtons, TagsPanel } from "../components/Marks";
 import { CompatBadges, StoreSavesPanel } from "../components/Integrations";
 import { LocalScreenshots } from "../components/LocalScreenshots";
-import { TruckModsPanel } from "../components/TruckMods";
-import { TruckModListPanel } from "../components/TruckModList";
+import { StardewModsPanel, TruckModListPanel, TruckModsPanel } from "../components/LazyPanels";
 import { GameMedia } from "../components/GameMedia";
 import { useAuth } from "../auth";
 import { listingDate } from "../components/Listing";
 import { launchStoreGame, storeInstallUrl } from "../components/StoreGameCard";
-import { StardewModsPanel } from "../components/StardewMods";
 import { LaunchOptionsPanel, PlayWithButtons, useLaunchOptions } from "../components/LaunchOptions";
 import { useHelperGame } from "../helperGame";
 

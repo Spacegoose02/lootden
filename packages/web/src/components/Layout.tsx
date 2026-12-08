@@ -17,6 +17,7 @@ import { GameOverlay } from "./GameOverlay";
 import { useScrollMemory } from "../scrollMemory";
 import { t } from "../i18n";
 import { AttractMode } from "./AttractMode";
+import { PageFrame } from "./Boundary";
 
 interface NavItem {
   to: string;
@@ -145,6 +146,7 @@ export function Layout() {
   // Back lands where you were on the page before (the library's spot and selected game).
   useScrollMemory();
   const navigate = useNavigate();
+  const here = useLocation();
   const user = me?.user;
   const admin = me?.role === "admin";
   // A few sections, like a console's home menu (LB and RB go round them); each section's pages
@@ -229,7 +231,10 @@ export function Layout() {
         <SubNav items={links} />
         <AppUpdateBanner />
         <BackgroundJobsBanner />
-        <Outlet />
+        {/* A page that failed to draw is forgotten on the next one. */}
+        <PageFrame resetKey={here.pathname}>
+          <Outlet />
+        </PageFrame>
       </main>
       <PadHints />
       {/* Before Bandit, so Bandit opens over the in-game menu. */}

@@ -296,7 +296,8 @@ function LinkedRace({ game, local, busy, act }: { game: GameDetail; local: Arcad
         (e: Error) => live && setError(e.message),
       );
     void refresh();
-    const timer = setInterval(refresh, 5000);
+    // Only looking: no need to ask while LootDen is hidden. In the race it keeps asking, to hold this PC's place.
+    const timer = setInterval(() => (joined || !document.hidden) && void refresh(), 5000);
     return () => {
       live = false;
       clearInterval(timer);

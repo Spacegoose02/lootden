@@ -7,6 +7,7 @@ import { Badges } from "./Badges";
 import { Cover } from "./Cover";
 import { VersionTag } from "./VersionTag";
 import { t } from "../i18n";
+import { reducedMotion } from "../motion";
 
 /** Tilts the card toward the pointer and moves the light across its cover (fx.css). */
 function tilt(e: PointerEvent<HTMLElement>) {
@@ -38,7 +39,6 @@ function nameCover(e: { currentTarget: HTMLElement }) {
 }
 
 const PREVIEW_DELAY = 900;
-const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The trailer, muted, over the cover once the pointer or the controller's selection rests on a card. */
 function useHoverPreview(gameId: string) {

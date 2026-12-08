@@ -8,16 +8,20 @@ import "./fx.css";
 import "./fun.css";
 import { registerServiceWorker } from "./pwa";
 import { watchAndroidHandheld } from "./android";
+import { Boundary, watchForNewBuild } from "./components/Boundary";
 
+watchForNewBuild();
 registerServiceWorker();
 watchAndroidHandheld();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </BrowserRouter>
+    <Boundary whole>
+      <BrowserRouter>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </BrowserRouter>
+    </Boundary>
   </StrictMode>,
 );
