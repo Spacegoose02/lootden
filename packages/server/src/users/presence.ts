@@ -377,12 +377,12 @@ export class PresenceService {
    * LAN copies: another PC that's on, shares games, and has this game at the library's version
    * (or any version when the library doesn't know one), with a ticket for it. Null when none.
    */
-  peerSource(gameId: string, askingDevice: string, version: string | null, hours = 6): PeerSource | null {
+  peerSource(gameId: string, askingDevice: string, version: string | null, askingUserId: number | null = null, hours = 6): PeerSource | null {
     const cutoff = this.clock() - PRESENCE_TIMEOUT_SECONDS * 1000;
     const rows = this.db.prepare("SELECT * FROM pcs WHERE peer_port IS NOT NULL AND peer_key IS NOT NULL").all() as unknown as PcRow[];
     const want = version?.trim().toLowerCase() || null;
     const candidates = rows
-      .filter((r) => r.name !== askingDevice && Date.parse(r.last_seen) >= cutoff)
+      .filter((r) => r.name !== askingDevice && Date.parse(r.last_seen) >= cutoff && this.trustedSharer(r, askingUserId))
       .map((r) => ({ r, copy: json<PcCopy[]>(r.copies, []).find((c) => c.gameId === gameId) }))
       .filter(({ copy }) => copy && !copy.fromExe && (!want || copy.version.trim().toLowerCase() === want))
       // Nobody playing on it first: copying slows a game down.
@@ -394,6 +394,18 @@ export class PresenceService {
     const payload = Buffer.from(JSON.stringify({ g: gameId, d: askingDevice, exp: Math.floor(this.clock() / 1000) + hours * 3600 })).toString("base64url");
     const sig = createHmac("sha256", Buffer.from(pick.r.peer_key!, "base64url")).update(payload).digest("base64url");
     return { device: pick.r.name, urls: addresses.map((a) => `http://${a}:${pick.r.peer_port}`), ticket: `${payload}.${sig}`, version: pick.copy!.version };
+  }
+
+  /**
+   * Whether a PC may hand games to the asking person's PC. The copying PC installs and runs
+   * what it gets (there are no per-file hashes to check it against), and any signed-in account
+   * can report a PC that "has" a game. So only PCs last signed in by an admin or by the asking
+   * person themselves; otherwise the game comes from the server as usual.
+   */
+  private trustedSharer(row: PcRow, askingUserId: number | null): boolean {
+    if (row.last_user === null) return false;
+    if (askingUserId !== null && row.last_user === askingUserId) return true;
+    return this.users.byId(row.last_user)?.role === "admin";
   }
 
   private busy(device: string): boolean {
