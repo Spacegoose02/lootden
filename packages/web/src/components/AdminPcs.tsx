@@ -3,6 +3,7 @@ import { playedFor, type PcInfo } from "@lootden/shared";
 import { api, formatBytes } from "../api";
 import { useLive } from "../live";
 import { Card, Pill } from "./SettingsUi";
+import { usePolling } from "../polling";
 
 type Msg = (m: string, error?: boolean) => void;
 
@@ -24,11 +25,8 @@ export function PcsSection({ say }: { say: Msg }) {
   const [mac, setMac] = useState<Record<string, string>>({});
   const load = () => api.pcs().then(setPcs, (e: Error) => say(e.message, true));
   useLive("playing", () => void load());
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  useEffect(() => void load(), []);
+  usePolling(load, 30_000);
 
   const run = async (key: string, fn: () => Promise<unknown>, done: string) => {
     setBusy(key);

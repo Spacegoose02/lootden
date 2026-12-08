@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { secondsLeft, type Allowance, type PlayLimits, type TimeRequest, type User } from "@lootden/shared";
 import { api, formatMinutes, type FamilySettings } from "../api";
 import { Card, Field, Toggle } from "./SettingsUi";
+import { usePolling } from "../polling";
 
 /** A ring that empties as today's play time runs out. */
 function TimeRing({ a }: { a: Allowance }) {
@@ -29,11 +30,8 @@ export function PlayTimeCard({ compact = false }: { compact?: boolean }) {
     api.allowance().then(setA, () => setA(null));
     api.timeRequests().then(setMine, () => {});
   };
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 60_000);
-    return () => clearInterval(t);
-  }, []);
+  useEffect(load, []);
+  usePolling(load, 60_000);
   if (!a?.limited) return null;
   const pending = mine.find((r) => r.state === "pending" && r.date === a.date);
   const left = secondsLeft(a);

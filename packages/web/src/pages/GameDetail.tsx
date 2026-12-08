@@ -9,6 +9,7 @@ import { api, formatBytes, type ApiError, type Candidate, type Ps2BrowserStatus 
 import { useAuth } from "../auth";
 import { Badges } from "../components/Badges";
 import { Cover } from "../components/Cover";
+import { EmptyState, LoadError } from "../components/States";
 import { ArtworkEditor } from "../components/ArtworkEditor";
 import { DesktopInstall } from "../components/DesktopInstall";
 import { ReleaseLookup } from "../components/ReleaseLookup";
@@ -22,9 +23,7 @@ import { PreparePanel } from "../components/PreparePanel";
 import { JournalPanel, ModsPanel, WorkshopPanel, VersionBanner } from "../components/GameExtras";
 import { GameAchievementsPanel, GameSessionsPanel } from "../components/Achievements";
 import { LocalScreenshots } from "../components/LocalScreenshots";
-import { TruckModsPanel } from "../components/TruckMods";
-import { TruckModListPanel } from "../components/TruckModList";
-import { StardewModsPanel } from "../components/StardewMods";
+import { ArcadePanel, StardewModsPanel, TruckModListPanel, TruckModsPanel } from "../components/LazyPanels";
 import { androidApp, bridgeError, desktop, type LocalGameCopy } from "../desktop";
 import { LocalGame } from "../components/LocalGame";
 import { androidBrowser } from "../android";
@@ -34,7 +33,6 @@ import type { GameSummary } from "@lootden/shared";
 import { useImageTint } from "../tint";
 import { RomBadge } from "../components/RomChecks";
 import { LicencesPanel } from "../components/Licences";
-import { ArcadePanel } from "../components/Arcade";
 import { useHelperGame } from "../helperGame";
 import { t } from "../i18n";
 import { ManualAdmin, ManualsPanel, TrailerPanel } from "../components/GameManuals";
@@ -63,19 +61,36 @@ export function GameDetail() {
   // Bandit, the AI helper, knows which game this is.
   useHelperGame(game && game.id === id ? { ref: { gameId: id }, title: game.title } : null);
 
+  const [attempt, setAttempt] = useState(0);
+  const [gone, setGone] = useState(false);
   useEffect(() => {
     setGame(null);
     setError("");
+    setGone(false);
     setLocal(null);
     api.game(id).then(setGame, async (e: ApiError) => {
       const copy = await desktop?.localGame?.(id).catch(() => null);
       if (copy) setLocal({ copy, removed: e.status === 404 });
-      else setError(e.message);
+      else {
+        setGone(e.status === 404);
+        setError(e.message);
+      }
     });
-  }, [id]);
+  }, [id, attempt]);
 
   if (local) return <LocalGame copy={local.copy} removed={local.removed} />;
-  if (error) return <p className="error">{error}</p>;
+  if (error && gone)
+    return (
+      <EmptyState icon="📦" title="This game isn't in the library any more">
+        It may have been renamed or removed from the server's games folder.
+        <div>
+          <Link className="button secondary" to="/library?tab=all">
+            Back to the library
+          </Link>
+        </div>
+      </EmptyState>
+    );
+  if (error) return <LoadError what="this game" message={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!game && shown)
     return (
       <article className="detail detail-loading" style={tintStyle}>
@@ -89,7 +104,19 @@ export function GameDetail() {
         </div>
       </article>
     );
-  if (!game) return <p className="muted">Loading…</p>;
+  if (!game)
+    return (
+      <article className="detail detail-loading" role="status" aria-label="Loading game">
+        <div className="detail-head">
+          <div className="skeleton skeleton-card detail-skeleton-cover" />
+          <div className="detail-info">
+            <div className="skeleton skeleton-line" style={{ height: "2rem", width: "60%" }} />
+            <div className="skeleton skeleton-line" style={{ width: "40%" }} />
+            <div className="skeleton skeleton-line" style={{ width: "80%" }} />
+          </div>
+        </div>
+      </article>
+    );
   const m = game.metadata;
   const command = `lootden install ${game.id}`;
   const isAddon = game.kind !== "game";

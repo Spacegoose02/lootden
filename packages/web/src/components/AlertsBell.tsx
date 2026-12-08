@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type Alert } from "../api";
 import { useLive } from "../live";
 import { useEscape } from "../escape";
+import { usePolling } from "../polling";
 
 const ICON: Record<Alert["kind"], string> = { released: "🎉", found: "🔎", grabbed: "⬇️", imported: "✅", updates: "🔄", flagged: "🛡️", sources: "📰", failed: "⚠️", test: "🔔" };
 
@@ -18,12 +19,9 @@ export function AlertsBell() {
   const box = useRef<HTMLDivElement>(null);
   const load = () => void api.alerts().then(setData, () => {});
   useLive("alerts", load);
-  useEffect(() => {
-    load();
-    // New alerts arrive live; this only catches anything a dropped connection missed.
-    const t = setInterval(load, 5 * 60_000);
-    return () => clearInterval(t);
-  }, []);
+  useEffect(load, []);
+  // New alerts arrive live; this only catches anything a dropped connection missed.
+  usePolling(load, 5 * 60_000);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);

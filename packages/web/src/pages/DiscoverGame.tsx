@@ -7,6 +7,7 @@ import { FindDownloads } from "../components/FindDownloads";
 import { GameMedia } from "../components/GameMedia";
 import { listingDate } from "../components/Listing";
 import { RequestButton } from "./Requests";
+import { scrollBehavior } from "../motion";
 
 const SOURCES: Record<string, string> = { igdb: "IGDB", rawg: "RAWG", steam: "Steam" };
 
@@ -57,7 +58,7 @@ export function DiscoverGame() {
           {game.summary && <p className="summary">{game.summary}</p>}
           <div className="inline wrap">
             {canSearch && (
-              <button className="primary" onClick={() => releases.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              <button className="primary" onClick={() => releases.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" })}>
                 Search for releases
               </button>
             )}

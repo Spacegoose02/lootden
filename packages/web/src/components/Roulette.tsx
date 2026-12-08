@@ -7,6 +7,7 @@ import { bridgeError, desktop } from "../desktop";
 import { Cover } from "./Cover";
 import { ChatButtons } from "./ChatButtons";
 import { useEscape } from "../escape";
+import { reducedMotion } from "../motion";
 
 type Filter = "installed" | "backlog" | "fresh" | "together" | "controller";
 const FILTERS: Array<[Filter, string]> = [
@@ -75,7 +76,7 @@ export function GameRoulette({ onClose }: { onClose: () => void }) {
     else next.add(f);
     setFilters(next);
   };
-  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = reducedMotion();
   const spin = () => {
     if (!pool.length || spinning) return;
     const chosen = pool[Math.floor(Math.random() * pool.length)]!;

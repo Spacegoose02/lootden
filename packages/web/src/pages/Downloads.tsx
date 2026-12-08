@@ -5,6 +5,8 @@ import { api, formatBytes, type DownloadRecord, type ScanRecord, type FolderItem
 import { DownloadResults } from "../components/DownloadResults";
 import { LinkDownloads } from "../components/LinkDownloads";
 import { useLive } from "../live";
+import { LoadError, RowSkeletons } from "../components/States";
+import { usePolling } from "../polling";
 
 const eta = (s: number | null) => (s == null ? "" : s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 
@@ -13,18 +15,23 @@ export function Downloads() {
   const tab = params.get("tab") === "links" ? "links" : "indexers";
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [results, setResults] = useState<SearchResult[] | null>(null);
-  const [list, setList] = useState<{ downloads: DownloadRecord[]; other: LiveDownload[] }>({ downloads: [], other: [] });
+  const [list, setList] = useState<{ downloads: DownloadRecord[]; other: LiveDownload[] } | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = () => api.downloads().then(setList, (e: Error) => setMsg(e.message));
+  const load = () =>
+    api.downloads().then(
+      (l) => {
+        setList(l);
+        setLoadError("");
+      },
+      (e: Error) => setLoadError(e.message),
+    );
   // Grabs, failures and imports show at once; the timer keeps the download clients' progress moving.
   useLive("downloads", () => void load());
-  useEffect(() => {
-    void load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-  }, []);
+  useEffect(() => void load(), []);
+  usePolling(load, 5000);
 
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -90,7 +97,8 @@ export function Downloads() {
 
       <DownloadsFolder onMessage={setMsg} />
 
-      <Queue list={list} busy={busy} act={act} />
+      {loadError && <LoadError what="the download queue" message={loadError} onRetry={() => void load()} />}
+      {list ? <Queue list={list} busy={busy} act={act} /> : !loadError && <RowSkeletons count={3} label="Loading downloads" />}
         </>
       )}
     </div>

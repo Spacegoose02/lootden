@@ -5,6 +5,7 @@ import { bridgeError, desktop } from "../desktop";
 import { feel } from "../feedback";
 import { GAME_MENU_EVENT, HELPER_EVENT, HOME_EVENT, LETTER_EVENT, QUICK_MENU_EVENT } from "../gamepad";
 import { useMarks } from "./Marks";
+import { scrollBehavior } from "../motion";
 
 /** Which game a card or link is for: a library game, or another store's. */
 type Target = { kind: "game"; id: string; title: string } | { kind: "store"; addon: string; externalId: string; title: string; href: string };
@@ -178,7 +179,7 @@ function LetterJump({ onClose }: { onClose: () => void }) {
               // After the sheet gives focus back, so it lands on the game.
               setTimeout(() => {
                 el?.focus({ preventScroll: true });
-                el?.scrollIntoView({ block: "center", behavior: "smooth" });
+                el?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
               }, 0);
             }}
           >

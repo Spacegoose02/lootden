@@ -15,6 +15,7 @@ import { ShelvesTab } from "../components/Shelves";
 import { TOGETHER_TAGS } from "@lootden/shared";
 import { BulkBar, useMarks, useTagList } from "../components/Marks";
 import { Link } from "react-router-dom";
+import { CoverSkeletons, EmptyState, LoadError } from "../components/States";
 
 const SORTS = [
   ["title", "Title"],
@@ -180,6 +181,16 @@ function AllGames() {
     return () => clearTimeout(t);
   }, [search, genre, controller, kidSafe, sort, system, revision]);
 
+  // Anything narrowing the list, so an empty result can offer to undo it (the sort and view stay).
+  const filtered = !!(search || genre || controller || kidSafe || onlyInstalled || format || together || source || tag || favourites || hiddenMode || system !== "pc");
+  const clearFilters = () => {
+    const next = new URLSearchParams();
+    const keep = params.get("tab");
+    if (keep) next.set("tab", keep);
+    if (params.get("sort")) next.set("sort", params.get("sort")!);
+    setParams(next, { replace: true });
+  };
+
   const shown = useMemo(() => {
     if (!games) return null;
     let out = onlyInstalled ? games.filter((g) => installedIds.has(g.id)) : games;
@@ -303,8 +314,20 @@ function AllGames() {
         )}
         <ViewPicker prefs={prefs} onChange={setPrefs} />
       </div>
-      {error && <p className="error">{error}</p>}
-      {storesOnly ? null : shown === null ? <p className="muted">Loading…</p> : shown.length === 0 ? <p className="muted">No games match.</p> : (
+      {error && shown !== null && <LoadError what="the latest list" message={error} onRetry={() => setRevision((r) => r + 1)} />}
+      {storesOnly ? null : shown === null ? (
+        error ? <LoadError what="your games" message={error} onRetry={() => setRevision((r) => r + 1)} /> : <CoverSkeletons />
+      ) : shown.length === 0 ? (
+        <EmptyState icon="🔍" title={filtered ? "No games match these filters" : "No games here yet"}>
+          {filtered ? (
+            <button className="secondary" onClick={clearFilters}>
+              Clear filters
+            </button>
+          ) : (
+            "Put games in the server's games folder and they show up here."
+          )}
+        </EmptyState>
+      ) : (
         <>
           <p className="muted count">{shown.length} games</p>
           {selecting ? (

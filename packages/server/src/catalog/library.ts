@@ -505,25 +505,51 @@ export class Library {
     this.baseCache = null;
   }
 
-  list(query: GameQuery = {}): GameSummary[] {
+  /**
+   * Every entry's summary, built once and reused until anything it's made from changes: a scan,
+   * any database write (SQLite's total_changes()), or the verdicts, versions and store answers
+   * being worked out again. A library page asks for games, genres and platforms at once, and each
+   * game page for its DLC, so this saves rebuilding thousands of entries several times a second.
+   */
+  private summaryCache: { deps: unknown[]; all: Array<{ summary: GameSummary; kind: PackageKind; hasMeta: boolean }> } | null = null;
+
+  private summaryDeps(): unknown[] {
+    this.packages(); // settles the verdicts first, so their rebuild is part of the key
+    const changes = (this.db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
+    return [changes, this.scanned, this.baseCache, this.latestCache, this.versionOverrides, this.storeVersions];
+  }
+
+  private summaries(): Array<{ summary: GameSummary; kind: PackageKind; hasMeta: boolean }> {
+    const deps = this.summaryDeps();
+    if (this.summaryCache && this.summaryCache.deps.every((d, i) => d === deps[i])) return this.summaryCache.all;
     const { games, meta } = this.rows();
+    const all = [...this.scanned.values()].map((g) => {
+      const { kind } = this.verdict(g);
+      const { files: _f, metadata: _m, overrides: _o, backgroundUrl: _b, savePath: _s, addons: _a, baseGame: _g, packageOverrides: _p, ...summary } = this.view(g, games.get(g.id), meta.get(g.id));
+      return { summary, kind, hasMeta: meta.has(g.id) };
+    });
+    // Building may have filled the lazy caches; key on them as they are now.
+    this.summaryCache = { deps: this.summaryDeps(), all };
+    return all;
+  }
+
+  list(query: GameQuery = {}): GameSummary[] {
     const q = query.search?.trim().toLowerCase();
     const genre = query.genre?.toLowerCase();
+    const want = query.kind ?? "game";
     let out: GameSummary[] = [];
-    for (const g of this.scanned.values()) {
-      const { kind } = this.verdict(g);
-      const want = query.kind ?? "game";
+    for (const { summary, kind, hasMeta } of this.summaries()) {
       if (want !== "all" && (want === "addon" ? kind === "game" : kind !== want)) continue;
-      const { files: _f, metadata: _m, overrides: _o, backgroundUrl: _b, savePath: _s, addons: _a, baseGame: _g, packageOverrides: _p, ...summary } = this.view(g, games.get(g.id), meta.get(g.id));
       if (q && !summary.title.toLowerCase().includes(q) && !summary.source.toLowerCase().includes(q)) continue;
       if (query.platform === "emulated" ? summary.platform === PC_PLATFORM : query.platform && summary.platform !== query.platform) continue;
       if (genre && !summary.genres.some((x) => x.toLowerCase() === genre)) continue;
       if (query.kidSafe && summary.kidSafe !== true) continue;
-      if (query.missingMetadata && meta.has(g.id)) continue;
+      if (query.missingMetadata && hasMeta) continue;
       if (query.controller === "full" && summary.controllerSupport !== "full") continue;
       if (query.controller === "partial" && summary.controllerSupport !== "partial") continue;
       if (query.controller === "any" && summary.controllerSupport !== "partial" && summary.controllerSupport !== "full") continue;
-      out.push(summary);
+      // A copy, so a caller that adds to it doesn't change the cached one.
+      out.push({ ...summary });
     }
     const dir = query.order === "desc" ? -1 : 1;
     const by = query.sort ?? "title";

@@ -63,7 +63,8 @@ export function FunLayer() {
         () => {},
       );
     look();
-    const t = setInterval(look, 120_000);
+    // Nobody sees a celebration in a hidden window; the first look after coming back finds it.
+    const t = setInterval(() => !document.hidden && look(), 120_000);
     return () => {
       live = false;
       clearInterval(t);

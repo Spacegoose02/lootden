@@ -5,6 +5,7 @@
  */
 import { feel, seePad } from "./feedback";
 import { padPrefs } from "./prefs";
+import { scrollBehavior } from "./motion";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]';
 
@@ -119,7 +120,7 @@ function reveal(el: HTMLElement, instant: boolean): void {
   root.style.scrollPaddingTop = `${coveredTop(el) + 12}px`;
   // The controller hints along the bottom cover the page too.
   root.style.scrollPaddingBottom = `${(document.querySelector(".pad-hints")?.getBoundingClientRect().height ?? 0) + 16}px`;
-  el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: instant ? "auto" : "smooth" });
+  el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: instant ? "auto" : scrollBehavior() });
   [root.style.scrollPaddingTop, root.style.scrollPaddingBottom] = before;
 }
 
@@ -302,7 +303,7 @@ export const HOME_EVENT = "lootden:home";
 
 /** R3: back to the top of the page and its first item. */
 function toTop(): void {
-  (document.scrollingElement ?? document.documentElement).scrollTo({ top: 0, behavior: "smooth" });
+  (document.scrollingElement ?? document.documentElement).scrollTo({ top: 0, behavior: scrollBehavior() });
   const first = [...document.querySelectorAll<HTMLElement>(`main ${FOCUSABLE.split(", ").join(", main ")}`)].find(visible);
   first?.focus({ preventScroll: true });
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { t } from "../i18n";
+import { usePolling } from "../polling";
 
 type Line = Awaited<ReturnType<typeof api.familyChat>>[number];
 
@@ -20,11 +21,8 @@ export function OverlayChat() {
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const load = () => api.familyChat().then(setLines, () => setLines(null));
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 10_000);
-    return () => clearInterval(t);
-  }, []);
+  useEffect(() => void load(), []);
+  usePolling(load, 10_000);
   useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [lines]);
   if (!lines) return null;
   const canSend = !!me?.user && !me.user.kidMode;

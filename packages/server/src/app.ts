@@ -7,6 +7,7 @@ import { API_VERSION, platformFor, zonedParts, type HealthResponse } from "@loot
 import { OidcService } from "./auth/oidc.js";
 import { AuthService, SESSION_COOKIE } from "./auth/service.js";
 import { Library } from "./catalog/library.js";
+import { compressResponses } from "./http/compress.js";
 import type { ServerConfig } from "./config.js";
 import { HttpProblem, type AppContext } from "./context.js";
 import type { Db } from "./db/database.js";
@@ -405,6 +406,8 @@ export function buildApp(config: ServerConfig, db: Db, opts: BuildOptions = {}):
 
   linkChat(ctx);
 
+  // Library lists and other JSON shrink to a fraction over the wire.
+  compressResponses(app);
   app.register(cookie);
   // Raw uploads: images for game artwork (buffered, small) and app files for the
   // client downloads page (streamed to disk, can be hundreds of MB).
@@ -510,8 +513,12 @@ export function buildApp(config: ServerConfig, db: Db, opts: BuildOptions = {}):
   if (webDir && existsSync(path.join(webDir, "index.html"))) {
     app.register(fastifyStatic, {
       root: webDir,
+      // The build writes .br and .gz copies next to each file, so nothing is compressed per request.
+      preCompressed: true,
       setHeaders: (res, file) => {
         if (file.endsWith(".html")) res.header("content-security-policy", WEB_UI_CSP);
+        // Vite names everything under assets/ by its content hash, so a copy never goes stale.
+        else if (/[\\/]assets[\\/]/.test(file)) res.header("cache-control", "public, max-age=31536000, immutable");
       },
     });
     // Client-side routing: unknown non-API paths get the app shell.

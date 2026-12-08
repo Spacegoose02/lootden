@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { playedFor, type GameNight as GameNightType, type NowPlaying } from "@lootden/shared";
 import { api, avatarUrl } from "../api";
 import { useLive } from "../live";
+import { usePolling } from "../polling";
 
 const QUICK_MESSAGES = ["Dinner time!", "5 more minutes, then save your game", "Time for homework", "Come say goodnight"];
 
@@ -26,12 +27,9 @@ export function NowPlayingStrip() {
     void load();
     // Minutes played and left move on their own; the list itself arrives by live events.
     const t = setInterval(() => tick((n) => n + 1), 30_000);
-    const refresh = setInterval(() => void load(), 120_000);
-    return () => {
-      clearInterval(t);
-      clearInterval(refresh);
-    };
+    return () => clearInterval(t);
   }, []);
+  usePolling(load, 120_000);
   if (!list?.length) return null;
 
   const run = async (fn: () => Promise<unknown>, done: string) => {

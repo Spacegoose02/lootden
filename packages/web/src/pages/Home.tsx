@@ -22,6 +22,7 @@ import { GameOfTheDay } from "../components/Roulette";
 import { HomeShelves } from "../components/Shelves";
 import { useMarks } from "../components/Marks";
 import { t } from "../i18n";
+import { CoverSkeletons, LoadError } from "../components/States";
 
 const NOTES: Record<string, string> = {
   setup:
@@ -61,8 +62,12 @@ export function Home() {
 
   // New games and freshly found covers appear without a reload.
   useLive("library", () => void api.home().then(setData, () => {}));
-  useEffect(() => {
+  const loadHome = () => {
+    setError("");
     api.home().then(setData, (e: Error) => setError(e.message));
+  };
+  useEffect(() => {
+    loadHome();
     if (desktop) void desktop.installed().then(setLocal, () => setLocal([]));
     // The extras are optional: a failing feed or missing key just leaves its row out.
     api.news().then((r) => setNews(r.items.slice(0, 4)), () => {});
@@ -93,8 +98,14 @@ export function Home() {
     return () => clearInterval(t);
   }, [data]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data && error) return <LoadError what="your library" message={error} onRetry={loadHome} />;
+  if (!data)
+    return (
+      <>
+        <div className="skeleton home-hero-skeleton" role="status" aria-label="Loading" />
+        <CoverSkeletons count={8} />
+      </>
+    );
   if (!data.sections.length) {
     return (
       <div className="empty">

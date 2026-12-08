@@ -183,9 +183,12 @@ export function GameCollection<T extends GameSummary>({
           ) : (
             <div className={`grid${prefs.mode === "compact" ? " grid-compact" : ""}${aspect ? " grid-shaped" : ""}`} style={style}>
               {list.map((g) => (
-                <div key={g.id} className={`card-wrap${isInstalled(g) ? " is-installed" : ""}`}>
-                  <GameCard game={g} installedVersion={installedVersion(g)} />
-                  {isInstalled(g) && <InstalledPill />}
+                // card-cell lets the browser skip drawing cards far off screen (see styles.css).
+                <div key={g.id} className="card-cell">
+                  <div className={`card-wrap${isInstalled(g) ? " is-installed" : ""}`}>
+                    <GameCard game={g} installedVersion={installedVersion(g)} />
+                    {isInstalled(g) && <InstalledPill />}
+                  </div>
                 </div>
               ))}
             </div>
