@@ -7,7 +7,7 @@ does and how to run it; this file is for whoever works on it next.
 
 A self-hosted library for DRM-free PC games: a Docker server (deployed on Unraid) that
 catalogues a games folder and serves a web UI, plus a desktop app (Windows and Linux) that
-installs games from it. Owner: Spacegoose02. Repository: `Spacegoose02/lootden` (private).
+installs games from it. Owner: Spacegoose02. Repository: `Spacegoose02/lootden` (public). Security reports: see [SECURITY.md](SECURITY.md).
 
 ## Layout
 
