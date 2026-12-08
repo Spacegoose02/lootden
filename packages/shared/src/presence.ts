@@ -93,6 +93,12 @@ export interface PresenceReport {
   device: string;
   playing: RunningGame[];
   pc?: PcReport;
+  /**
+   * The key the server gave this PC (PresenceAnswer.peerKey). Once a PC has sent it, the server
+   * only takes heartbeats for that PC's name that carry it, so another account can't pose as
+   * the PC (and pick up its commands, upload tickets and LAN copy key).
+   */
+  pcKey?: string;
 }
 
 /** Something a parent sent to a PC; the desktop app picks it up with its next heartbeat. */

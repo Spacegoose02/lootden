@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PresenceReport } from "@lootden/shared";
 import { HttpProblem, requireAdmin, requirePerson, requireUser, type AppContext } from "../context.js";
+import { PcKeyError } from "../users/presence.js";
 
 /** Now Playing, parents' controls for games running on the household's PCs, and the PCs page (Wake-on-LAN). */
 export function presenceRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -9,7 +10,7 @@ export function presenceRoutes(app: FastifyInstance, ctx: AppContext) {
       return await fn();
     } catch (err) {
       if (err instanceof HttpProblem) throw err;
-      throw new HttpProblem(400, (err as Error).message);
+      throw new HttpProblem(err instanceof PcKeyError ? 403 : 400, (err as Error).message);
     }
   };
 

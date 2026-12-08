@@ -175,6 +175,45 @@ describe("now playing", () => {
     assert.equal(self.length, 0, "not from the PC itself");
   });
 
+  it("binds a PC's name to its app once the app sends its key back", async () => {
+    const { app, ctx } = await makeApp(root);
+    const admin = await person(app, ctx, "boss", { role: "admin" });
+    const owner = await person(app, ctx, "owen");
+    const other = await person(app, ctx, "otto");
+    const beat = (who: { headers: Record<string, string> }, extra: Record<string, unknown> = {}) =>
+      app.inject({ method: "POST", url: "/api/me/presence", headers: who.headers, payload: { device: "DEN-PC", playing: [], pc: { addresses: ["192.168.1.20"] }, ...extra } });
+
+    // First heartbeat: the PC gets its key, like before.
+    const first = await beat(owner);
+    assert.equal(first.statusCode, 200);
+    const key = (first.json() as PresenceAnswer).peerKey!;
+    assert.ok(key);
+    // Before the app sends it back, anyone can still report as the PC (older apps keep working).
+    assert.equal((await beat(other)).statusCode, 200);
+
+    // The app sends it back: the name is now held by that app.
+    assert.equal((await beat(owner, { pcKey: key })).statusCode, 200);
+    const portal = ctx.library.list({}).find((g) => /portal/i.test(g.title))!;
+    await app.inject({ method: "POST", url: "/api/pcs/DEN-PC/install", headers: admin.headers, payload: { gameId: portal.id } });
+
+    // Another account posing as the PC is turned away, and gets no commands or key.
+    for (const pcKey of [undefined, "", "wrong", key.slice(1)]) {
+      const fake = await beat(other, pcKey === undefined ? { pc: { addresses: ["10.0.0.66"] } } : { pcKey, pc: { addresses: ["10.0.0.66"] } });
+      assert.equal(fake.statusCode, 403, String(pcKey));
+      assert.match(fake.json().error, /already uses the name DEN-PC/);
+    }
+    assert.deepEqual(ctx.presence.pcs().find((p) => p.name === "DEN-PC")!.addresses, ["192.168.1.20"], "its addresses stay");
+
+    // The real app still gets its commands.
+    const real = (await beat(owner, { pcKey: key })).json() as PresenceAnswer;
+    assert.deepEqual(real.commands.map((c) => c.kind), ["install"]);
+
+    // An admin forgetting the PC frees the name (a reinstalled PC that lost its settings).
+    assert.equal((await app.inject({ method: "DELETE", url: "/api/pcs/DEN-PC", headers: admin.headers })).statusCode, 200);
+    assert.equal((await beat(other)).statusCode, 200);
+    await app.close();
+  });
+
   it("builds magic packets and reads MAC addresses", () => {
     assert.equal(cleanMac("AA-BB-CC-DD-EE-FF"), "aa:bb:cc:dd:ee:ff");
     assert.equal(cleanMac("00:00:00:00:00:00"), null);

@@ -753,7 +753,7 @@ const hueSync = new HueSyncControl();
 /** Hue Sync's program on this PC: the one picked, else where the installer puts it. */
 function hueSyncExe(): string {
   const h = settings.get().hueSync;
-  return h?.exe || findHueSync();
+  return cleanHueSyncPath(h?.exe) || findHueSync();
 }
 
 /** Hue Sync syncs the lights while any game runs, when switched on (Windows). */
@@ -901,6 +901,8 @@ async function heartbeat(): Promise<void> {
       device: os.hostname(),
       playing: playingNow,
       pc: { ...(await pcReport(app.getVersion())), streamGames: settings.get().sunshine?.streamGames ?? [], ...(await copiesForPresence()), peerPort: peerShare?.port ?? null },
+      // Proves this is the PC that holds the name; the server refuses heartbeats without it once sent.
+      ...(settings.get().peerKey ? { pcKey: settings.get().peerKey } : {}),
     });
     if (answer.peerKey && answer.peerKey !== settings.get().peerKey) settings.update({ peerKey: answer.peerKey });
     for (const cmd of answer.commands) runCommand(cmd);

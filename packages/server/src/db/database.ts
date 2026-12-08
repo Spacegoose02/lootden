@@ -888,6 +888,10 @@ export const MIGRATIONS: string[] = [
   -- DLC each PC has installed outside LootDen, so admins can share it with the other PCs.
   ALTER TABLE pcs ADD COLUMN dlc TEXT NOT NULL DEFAULT '[]';
   `,
+  `
+  -- A PC's name is held by the app that has its key: set once the app sends the key back.
+  ALTER TABLE pcs ADD COLUMN key_bound INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDatabase(file: string): Db {
