@@ -23,10 +23,14 @@ export function findHueSync(env: NodeJS.ProcessEnv = process.env, exists: (p: st
   return hueSyncCandidates(env).find((p) => exists(p)) ?? "";
 }
 
-/** A path that can be Hue Sync's program: an absolute .exe. */
+/**
+ * A path that can be Hue Sync's program: an .exe on one of this PC's drives (C:\...). Not a
+ * network share (\\server\share\x.exe) or device path: LootDen starts this program by itself
+ * whenever a game starts, so a setting pointing at another computer would run its program here.
+ */
 export function cleanHueSyncPath(v: unknown): string {
   const s = String(v ?? "").trim();
-  return s && /\.exe$/i.test(s) && path.win32.isAbsolute(s) ? s : "";
+  return s && /\.exe$/i.test(s) && /^[a-z]:\\/i.test(s) && !/[\r\n\0]/.test(s) ? s : "";
 }
 
 /** The ids of the running processes started from `exe`. */

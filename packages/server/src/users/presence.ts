@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import dgram from "node:dgram";
 import {
   cleanMac,
@@ -45,6 +45,7 @@ interface PcRow {
   dlc: string;
   peer_port: number | null;
   peer_key: string | null;
+  key_bound: number;
   last_seen: string;
   last_user: number | null;
 }
@@ -112,6 +113,7 @@ export class PresenceService {
   report(userId: number, input: PresenceReport): PresenceAnswer {
     const device = String(input?.device ?? "").trim().slice(0, 100);
     if (!device) throw new Error("device is required");
+    const keyOk = this.checkPcKey(device, input.pcKey);
     const t = this.clock();
     const games = (Array.isArray(input.playing) ? input.playing : []).slice(0, MAX_GAMES_PER_PC).flatMap((g) => {
       const gameId = String(g?.gameId ?? "").slice(0, 300);
@@ -155,7 +157,10 @@ export class PresenceService {
       if (this.earnClosed.size > 500) this.earnClosed.delete(this.earnClosed.values().next().value!);
       this.send(device, "LootDen", { kind: "close", gameId: game.gameId, text: lock.reason });
     }
+    // The key goes to the app that holds the PC's name: the first one to report it (as before), or
+    // the one that sent it back. Once sent back, the name is that app's alone (checkPcKey).
     const peerKey = this.peerKey(device);
+    if (keyOk) this.db.prepare("UPDATE pcs SET key_bound = 1 WHERE name = ? AND key_bound = 0").run(device);
     if (changed) this.onChange();
     // Messages and closes go stale in ten minutes; Send to PC waits a day for the PC to come on.
     const queue = (this.commands.get(device) ?? []).filter((c) => t - c.at < (c.kind === "install" || c.kind === "refresh-copy" || c.kind === "share-dlc" ? 86400_000 : 10 * 60_000));
@@ -342,6 +347,23 @@ export class PresenceService {
     }
   }
 
+  /**
+   * Whether a heartbeat proves it comes from the PC that holds this name. A PC whose app has sent
+   * its key back is bound to it: heartbeats for that name without the key are refused, so another
+   * account can't pose as the PC to pick up its commands and upload tickets, get its LAN copy key,
+   * or point other PCs' LAN copies at a different computer. PCs whose app hasn't sent a key yet
+   * (older apps) work as before. An admin who forgets the PC frees the name again (a PC that lost
+   * its settings, or was reinstalled).
+   */
+  private checkPcKey(device: string, sent: unknown): boolean {
+    const row = this.pcRow(device);
+    const have = row?.peer_key ?? "";
+    const given = typeof sent === "string" ? sent : "";
+    const ok = !!have && !!given && given.length === have.length && timingSafeEqual(Buffer.from(given), Buffer.from(have));
+    if (row?.key_bound && !ok) throw new PcKeyError(`Another computer already uses the name ${device} in LootDen. If this is that PC after a reinstall, an admin can remove it from the PCs page so it can sign in again.`);
+    return ok;
+  }
+
   /** The key a PC checks LAN copy tickets with; made on its first heartbeat. */
   private peerKey(name: string): string {
     const row = this.db.prepare("SELECT peer_key FROM pcs WHERE name = ?").get(name) as { peer_key: string | null } | undefined;
@@ -471,3 +493,6 @@ export class PresenceService {
     return { sent: macs.length };
   }
 }
+
+/** A heartbeat for a PC name that belongs to another app (see PresenceService.checkPcKey). */
+export class PcKeyError extends Error {}
