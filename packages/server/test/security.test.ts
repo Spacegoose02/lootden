@@ -31,6 +31,26 @@ describe("security", () => {
     await app.close();
   });
 
+  it("sends a Content-Security-Policy with the web UI's page", async () => {
+    const web = await mkdtemp(path.join(os.tmpdir(), "gm-web-"));
+    await writeFile(path.join(web, "index.html"), "<!doctype html><title>LootDen</title>");
+    await writeFile(path.join(web, "app.js"), "// ui");
+    const { app } = await makeApp(root, {}, { webDir: web });
+    for (const url of ["/", "/index.html", "/library", "/games/abc"]) {
+      const res = await app.inject(url);
+      assert.equal(res.statusCode, 200, url);
+      const csp = String(res.headers["content-security-policy"] ?? "");
+      assert.match(csp, /script-src 'self'(;|$)/, url);
+      assert.match(csp, /object-src 'none'/, url);
+      assert.match(csp, /frame-ancestors 'self'/, url);
+    }
+    // Only the page: API answers and the UI's own files don't need it.
+    assert.equal((await app.inject("/api/health")).headers["content-security-policy"], undefined);
+    assert.equal((await app.inject("/app.js")).headers["content-security-policy"], undefined);
+    await app.close();
+    await rm(web, { recursive: true, force: true });
+  });
+
   it("holds the login limit against a burst of parallel guesses", async () => {
     const { app, ctx } = await makeApp(root);
     await ctx.users.create({ username: "sam", password: "password1" });
