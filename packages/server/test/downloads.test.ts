@@ -439,6 +439,23 @@ mkdir -p "$out/app/bin" "$out/tmp" && echo game > "$out/app/bin/Game.exe" && ech
       assert.ok((await readdir(kept.target)).includes("setup_nsis.exe"));
       assert.match(kept.warnings.join(" "), /only Inno Setup/);
 
+      // FitGirl: an Inno Setup wrapper whose game is in fg-*.bin parts only its own setup unpacks.
+      // Before, innoextract's few MB of wrapper files were imported as the game and the parts thrown away.
+      const fitgirl = path.join(tmp, ".import-6");
+      await mkdir(path.join(fitgirl, "Astro Bot [FitGirl Repack]", "MD5"), { recursive: true });
+      await writeFile(path.join(fitgirl, "Astro Bot [FitGirl Repack]", "setup.exe"), "MZ");
+      for (const part of ["fg-01.bin", "fg-02.bin", "fg-optional-bonus.bin"]) await writeFile(path.join(fitgirl, "Astro Bot [FitGirl Repack]", part), "x".repeat(4096));
+      await writeFile(path.join(fitgirl, "Astro Bot [FitGirl Repack]", "MD5", "fitgirl-bins.md5"), "sums");
+      const repack = await tidyDownload(fitgirl, "Astro Bot [FitGirl Repack]", games, opts, null, () => {}, fake);
+      assert.deepEqual((await readdir(repack.target)).sort(), ["MD5", "fg-01.bin", "fg-02.bin", "fg-optional-bonus.bin", "setup.exe"]);
+      assert.match(repack.warnings.join(" "), /not repacks/);
+
+      // Any other installer whose unpacked files are far smaller than its data is the same story.
+      const wrapper = await stage(7, "setup_wrapper.exe");
+      await writeFile(path.join(wrapper, "Game", "data1.cab"), "x".repeat(8192));
+      const wrapped = await tidyDownload(wrapper, "Wrapper.v1", games, opts, null, () => {}, fake);
+      assert.ok((await readdir(wrapped.target)).includes("data1.cab"), "the installer and its data are kept for a PC");
+
       const off = await stage(5, "setup_game_1.2_(1234).exe");
       const skipped = await tidyDownload(off, "Third.v3", games, { ...opts, installers: false }, null, () => {}, fake);
       assert.ok((await readdir(skipped.target)).includes("setup_game_1.2_(1234).exe"));

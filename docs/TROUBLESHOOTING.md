@@ -25,13 +25,14 @@ the game's Admin tab and pick the right match.
 Leave `/games` writable, since imports are written there, and mount `/downloads` at the folder
 your download clients finish into.
 
-**A game shows up tiny (a few MB) with a "Packed" badge and won't install.**
-Only part of the download made it into the library, usually a split archive whose other parts
-were still downloading. Since 0.46.3 imports wait for the whole download: files a client is
-still writing (`.!qB`, `.part`), split archives with missing parts (`part2` of `part1..part3`)
-and torrents whose files are much smaller than the client reports are held back, and the
-Downloads page says why. Delete the small game (its page, **Delete game** with "Also delete the files" ticked),
-let the download finish, then import it again.
+**A repack (FitGirl, DODI) shows up tiny (a few MB) and won't install.**
+Before 0.46.3 the server's installer step unpacked the repack's `setup.exe` with innoextract,
+which only gets the small wrapper; the game itself is in the `fg-*.bin` (or `.doi`) parts that
+only the repack's own setup can unpack, and those were dropped. Repacks are now kept whole as
+an installer for a PC to run. Imports also wait while a download is still being written
+(`.!qB`, `.part`) or a split archive is missing parts. Delete the small game (its page,
+**Delete game** with "Also delete the files" ticked) and import the download again; if the
+import moved it out of the downloads folder, download it again first.
 
 **Sign-in or OIDC fails behind a reverse proxy.**
 Set `LOOTDEN_PUBLIC_URL` to the address people use. See [REVERSE_PROXY.md](REVERSE_PROXY.md).

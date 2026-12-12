@@ -152,6 +152,9 @@ export async function findInnoextract(): Promise<string | null> {
  */
 export async function unpackInstaller(root: string, out: string, bin: string, onProgress: ProgressFn = () => {}): Promise<string | null> {
   const files = (await walk(root)).filter((f) => !f.dir);
+  // Repacks (FitGirl's fg-01.bin, DODI's .doi) are Inno Setup on the outside, but the game is in their own
+  // compressed parts that only the setup program unpacks; innoextract gets just the small wrapper.
+  if (files.some((f) => REPACK_DATA.test(f.name))) return null;
   const setup = files
     .filter((f) => f.depth <= 1 && /^setup[^/\\]*\.exe$/i.test(f.name))
     .sort((a, b) => a.depth - b.depth || a.name.length - b.name.length)[0];
@@ -168,12 +171,19 @@ export async function unpackInstaller(root: string, out: string, bin: string, on
   const app = path.join(out, "app");
   const installed = (await stat(app).catch(() => null))?.isDirectory() ? (await walk(app)).filter((f) => !f.dir) : [];
   const playable = installed.some((f) => /\.exe$/i.test(f.name)) && setupKindOf(installed.map((f) => ({ path: path.relative(app, f.path) }))) === null;
-  if (!playable) {
+  // An installed game is at least about as big as its compressed installer. Much less means innoextract only
+  // got the setup's own files, and the game sits in data only the setup program knows how to unpack.
+  const sizeOf = async (list: Array<{ path: string }>) => (await Promise.all(list.map((f) => stat(f.path).then((x) => x.size, () => 0)))).reduce((a, n) => a + n, 0);
+  const tooSmall = playable && (await sizeOf(installed)) < (await sizeOf(files)) * 0.5;
+  if (!playable || tooSmall) {
     await rm(out, { recursive: true, force: true });
     return null;
   }
   return app;
 }
+
+/** Data parts of repacks whose setup program unpacks them itself: FitGirl's fg-01.bin / fg-optional-*.bin, DODI's .doi. */
+const REPACK_DATA = /^(fg-(\d+|optional|selective)[^/]*\.bin|.*\.doi)$/i;
 
 /** Where an import is: the step and how far through it (null when the step can't tell). */
 export interface ImportProgress {
@@ -312,7 +322,7 @@ export async function tidyDownload(
       if (installedRoot) {
         report.extracted.push(`${path.relative(staging, root) || "."} (installer)`);
         root = installedRoot;
-      } else report.warnings.push("The installer isn't one the server can unpack (only Inno Setup ones, like GOG's), so a PC runs it");
+      } else report.warnings.push("The installer isn't one the server can unpack (only Inno Setup ones like GOG's, not repacks like FitGirl's), so a PC runs it");
     }
   }
   // The game is in place by the time this runs, so a share that's slow to let go of the leftovers

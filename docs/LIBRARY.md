@@ -37,7 +37,8 @@ Games that come as a setup program are marked **Installer** or **Disc image**:
 - **Disc image:** an `.iso`, `.mdf`/`.mds`, `.nrg`, `.cue`/`.bin` or `.ccd` file.
 - **Installer:** a `setup*.exe`, `install*.exe` or `.msi` near the top of the folder, with
   numbered data files beside it (`setup_game-1.bin`, `data1.cab`, `game-01.bin`), or with
-  no other program that could be the game. GOG's offline installers are the common case.
+  no other program that could be the game. GOG's offline installers are the common case. Imports unpack Inno Setup installers like
+  GOG's on the server; repacks (FitGirl's `fg-01.bin` parts, DODI's `.doi`) stay whole for a PC to run.
 
 The desktop app checks again after unpacking, so an installer inside a zip is caught too.
 
