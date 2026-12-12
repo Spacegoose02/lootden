@@ -7,6 +7,7 @@ interface TrTorrent {
   hashString: string;
   name: string;
   totalSize: number;
+  sizeWhenDone?: number;
   percentDone: number;
   rateDownload: number;
   eta: number;
@@ -65,7 +66,7 @@ export class TransmissionClient implements TorrentClient {
   private async get(ids?: string[]): Promise<TrTorrent[]> {
     const r = await this.rpc<{ torrents: TrTorrent[] }>("torrent-get", {
       ...(ids ? { ids } : {}),
-      fields: ["hashString", "name", "totalSize", "percentDone", "rateDownload", "eta", "status", "error", "downloadDir", "labels"],
+      fields: ["hashString", "name", "totalSize", "sizeWhenDone", "percentDone", "rateDownload", "eta", "status", "error", "downloadDir", "labels"],
     });
     return r.torrents;
   }
@@ -90,6 +91,7 @@ export class TransmissionClient implements TorrentClient {
         id: t.hashString.toLowerCase(),
         name: t.name,
         sizeBytes: t.totalSize,
+        wantedBytes: t.sizeWhenDone,
         progress: t.percentDone,
         downloadSpeed: t.rateDownload,
         etaSeconds: t.eta >= 0 ? t.eta : null,

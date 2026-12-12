@@ -6,6 +6,8 @@ export interface ActiveDownload {
   id: string;
   name: string;
   sizeBytes: number;
+  /** Bytes of the files chosen for download, when the client lets some be left out (the size a finished download has on disk). */
+  wantedBytes?: number;
   progress: number; // 0..1
   downloadSpeed: number; // bytes/s
   etaSeconds: number | null;

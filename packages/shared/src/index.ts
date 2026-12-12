@@ -338,6 +338,56 @@ export function groupArchiveSets(paths: string[]): ArchiveSet[] {
     .map((s) => ({ ...s, volumes: [...s.volumes].sort() }));
 }
 
+/**
+ * Volumes that a split archive set is missing, going by the numbering: a gap ("part3" of
+ * part1..part5), or the first volume when only later ones are there. Returns the missing
+ * file paths, so an import can say what's absent. A missing last volume can't be told from
+ * the names; 7-Zip notices that when it unpacks.
+ */
+export function missingArchiveVolumes(paths: string[]): string[] {
+  type Volumes = { numbers: Set<number>; head: boolean; make: (n: number) => string; headName: string | null };
+  const sets = new Map<string, Volumes>();
+  const get = (key: string, init: () => Volumes) => {
+    let s = sets.get(key);
+    if (!s) sets.set(key, (s = init()));
+    return s;
+  };
+  for (const p of paths) {
+    let m: RegExpMatchArray | null;
+    if ((m = p.match(/^(.*)\.part(\d+)\.rar$/i))) {
+      const [, base, num] = m as unknown as [string, string, string];
+      const s = get(`part:${base.toLowerCase()}`, () => ({ numbers: new Set(), head: true, make: (n) => `${base}.part${String(n).padStart(num.length, "0")}.rar`, headName: null }));
+      s.numbers.add(Number(num));
+    } else if ((m = p.match(/^(.*)\.(rar|r(\d{2}))$/i))) {
+      const [, base, , num] = m as unknown as [string, string, string, string | undefined];
+      const s = get(`rar:${base.toLowerCase()}`, () => ({ numbers: new Set(), head: false, make: (n) => `${base}.r${String(n - 1).padStart(2, "0")}`, headName: `${base}.rar` }));
+      // Old-style RAR: .rar first, then .r00, .r01 ...; numbered here from 1 so .r00 is 1.
+      if (num === undefined) s.head = true;
+      else s.numbers.add(Number(num) + 1);
+    } else if ((m = p.match(/^(.*)\.(7z|zip)\.(\d{3})$/i))) {
+      const [, base, ext, num] = m as unknown as [string, string, string, string];
+      const s = get(`${ext.toLowerCase()}:${base.toLowerCase()}`, () => ({ numbers: new Set(), head: true, make: (n) => `${base}.${ext}.${String(n).padStart(3, "0")}`, headName: null }));
+      s.numbers.add(Number(num));
+    } else if ((m = p.match(/^(.*)\.(zip|z(\d{2}))$/i))) {
+      const [, base, , num] = m as unknown as [string, string, string, string | undefined];
+      const s = get(`zip:${base.toLowerCase()}`, () => ({ numbers: new Set(), head: false, make: (n) => `${base}.z${String(n).padStart(2, "0")}`, headName: `${base}.zip` }));
+      if (num === undefined) s.head = true;
+      else s.numbers.add(Number(num));
+    }
+  }
+  const missing: string[] = [];
+  for (const s of sets.values()) {
+    // A plain .rar or .zip on its own isn't split.
+    if (!s.numbers.size) continue;
+    const max = Math.max(...s.numbers);
+    // .part1.rar and .7z.001 count from 1; .r00 is stored as 1 above; .z01 counts from 1.
+    for (let n = 1; n <= max; n++) if (!s.numbers.has(n)) missing.push(s.make(n));
+    // Old-style RAR needs its .rar (the first volume); a .z01 set needs its .zip (the last one).
+    if (!s.head && s.headName) missing.push(s.headName);
+  }
+  return missing;
+}
+
 /** Setup programs, uninstallers, redistributables and tools: executables that are never the game itself. */
 export const NOT_THE_GAME_EXE =
   /^(unins\d*|setup.*|install(er)?.*|autorun|vc_?redist.*|vcredist.*|dxsetup|dxwebsetup|directx.*|dotnet.*|ndp\d+.*|ue4prereq.*|uepre.*|physx.*|oalinst|crashreport.*|crashhandler.*|unitycrashhandler.*|errorreporter|easyanticheat.*|cleanup|config(uration)?|settings|7z.*|unrar|quicksfv|.*_?be|steam_?api.*)$/i;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { archiveKindOf, groupArchiveSets, safeFolderName } from "@lootden/shared";
+import { archiveKindOf, groupArchiveSets, missingArchiveVolumes, safeFolderName } from "@lootden/shared";
 
 describe("archive detection", () => {
   it("recognises archives and split volumes", () => {
@@ -9,6 +9,17 @@ describe("archive detection", () => {
     assert.equal(archiveKindOf("a.r05"), "rar");
     assert.equal(archiveKindOf("a.part3.rar"), "rar");
     assert.equal(archiveKindOf("setup.exe"), undefined);
+  });
+
+  it("names the volumes a split archive is missing", () => {
+    assert.deepEqual(missingArchiveVolumes(["gta.part01.rar", "gta.part02.rar", "gta.part04.rar"]), ["gta.part03.rar"]);
+    assert.deepEqual(missingArchiveVolumes(["Astro.Bot.part2.rar", "Astro.Bot.part3.rar"]), ["Astro.Bot.part1.rar"]);
+    assert.deepEqual(missingArchiveVolumes(["big.7z.001", "big.7z.003"]), ["big.7z.002"]);
+    assert.deepEqual(missingArchiveVolumes(["old.r00", "old.r01"]), ["old.rar"]);
+    assert.deepEqual(missingArchiveVolumes(["old.rar", "old.r01"]), ["old.r00"]);
+    assert.deepEqual(missingArchiveVolumes(["split.z01", "split.z02"]), ["split.zip"]);
+    // Complete sets and plain archives are fine.
+    assert.deepEqual(missingArchiveVolumes(["a.part1.rar", "a.part2.rar", "b.rar", "b.r00", "c.zip", "c.z01", "d.7z.001", "single.zip", "e.rar", "f.7z"]), []);
   });
 
   it("groups split archives so each set is extracted once", () => {

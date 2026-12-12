@@ -163,7 +163,15 @@ describe("download connectors", () => {
     assert.equal((await app.inject({ method: "POST", url: `/api/downloads/${list.downloads[0].id}`, headers, payload: { action: "pause" } })).statusCode, 200);
     assert.equal(fake.torrents[0]!.state, "stoppedDL");
 
-    Object.assign(fake.torrents[0]!, { progress: 1, state: "stalledUP" });
+    // Finished, but the files at the path are a sliver of what qBittorrent has: not imported yet.
+    Object.assign(fake.torrents[0]!, { progress: 1, state: "stalledUP", size: 4_000 });
+    await ctx.downloads.reconcile();
+    const waiting = ctx.downloads.get(list.downloads[0].id)!;
+    assert.equal(waiting.status, "downloading");
+    assert.match(waiting.error ?? "", /Waiting for the whole download: 4 B of 3\.9 KB/);
+    assert.equal(ctx.library.list({ search: "cool" }).length, 0);
+
+    Object.assign(fake.torrents[0]!, { size: 4 });
     await ctx.downloads.reconcile();
     list = (await app.inject({ url: "/api/downloads", headers })).json();
     assert.equal(list.downloads[0].status, "imported");
@@ -195,7 +203,7 @@ describe("download connectors", () => {
     });
     const results = (await app.inject({ url: "/api/downloads/search?q=cool%20game", headers })).json();
     await app.inject({ method: "POST", url: "/api/downloads", headers, payload: { url: results[1].downloadUrl, title: "Moved Game", protocol: "torrent" } });
-    Object.assign(fake.torrents[0]!, { name: "Moved Game", content_path: "/data/torrents/games/Moved Game", progress: 1, state: "stalledUP" });
+    Object.assign(fake.torrents[0]!, { name: "Moved Game", content_path: "/data/torrents/games/Moved Game", progress: 1, state: "stalledUP", size: 4 });
 
     // Before 0.9.1 the folder import moved it first, and the download then said "not found" forever.
     await ctx.downloads.reconcile();
@@ -431,9 +439,55 @@ mkdir -p "$out/app/bin" "$out/tmp" && echo game > "$out/app/bin/Game.exe" && ech
       assert.ok((await readdir(kept.target)).includes("setup_nsis.exe"));
       assert.match(kept.warnings.join(" "), /only Inno Setup/);
 
+      // FitGirl: an Inno Setup wrapper whose game is in fg-*.bin parts only its own setup unpacks.
+      // Before, innoextract's few MB of wrapper files were imported as the game and the parts thrown away.
+      const fitgirl = path.join(tmp, ".import-6");
+      await mkdir(path.join(fitgirl, "Astro Bot [FitGirl Repack]", "MD5"), { recursive: true });
+      await writeFile(path.join(fitgirl, "Astro Bot [FitGirl Repack]", "setup.exe"), "MZ");
+      for (const part of ["fg-01.bin", "fg-02.bin", "fg-optional-bonus.bin"]) await writeFile(path.join(fitgirl, "Astro Bot [FitGirl Repack]", part), "x".repeat(4096));
+      await writeFile(path.join(fitgirl, "Astro Bot [FitGirl Repack]", "MD5", "fitgirl-bins.md5"), "sums");
+      const repack = await tidyDownload(fitgirl, "Astro Bot [FitGirl Repack]", games, opts, null, () => {}, fake);
+      assert.deepEqual((await readdir(repack.target)).sort(), ["MD5", "fg-01.bin", "fg-02.bin", "fg-optional-bonus.bin", "setup.exe"]);
+      assert.match(repack.warnings.join(" "), /not repacks/);
+
+      // Any other installer whose unpacked files are far smaller than its data is the same story.
+      const wrapper = await stage(7, "setup_wrapper.exe");
+      await writeFile(path.join(wrapper, "Game", "data1.cab"), "x".repeat(8192));
+      const wrapped = await tidyDownload(wrapper, "Wrapper.v1", games, opts, null, () => {}, fake);
+      assert.ok((await readdir(wrapped.target)).includes("data1.cab"), "the installer and its data are kept for a PC");
+
       const off = await stage(5, "setup_game_1.2_(1234).exe");
       const skipped = await tidyDownload(off, "Third.v3", games, { ...opts, installers: false }, null, () => {}, fake);
       assert.ok((await readdir(skipped.target)).includes("setup_game_1.2_(1234).exe"));
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a download that is still coming down or missing parts, instead of adding a tiny game", async () => {
+    const { tidyDownload, incompleteDownload } = await import("../src/connectors/tidy.js");
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "lootden-tidy-"));
+    try {
+      const games = path.join(tmp, "games");
+      await mkdir(games);
+      const rar = "Rar!\x1a\x07\x01\x00rar bytes";
+      for (const [files, error] of [
+        [{ "Astro.Bot.part1.rar": rar, "Astro.Bot.part2.rar.!qB": rar }, /Astro\.Bot\.part2\.rar\.!qB is still downloading/],
+        [{ "Astro.Bot.part1.rar": rar, "Astro.Bot.part3.rar": rar }, /missing Astro\.Bot\.part2\.rar/],
+        [{ "Astro.Bot.part4.rar": rar }, /missing 3 parts \(Astro\.Bot\.part1\.rar/],
+      ] as const) {
+        const staging = path.join(tmp, ".import-7");
+        await rm(staging, { recursive: true, force: true });
+        await mkdir(path.join(staging, "Astro Bot"), { recursive: true });
+        for (const [name, body] of Object.entries(files)) await writeFile(path.join(staging, "Astro Bot", name), body);
+        await assert.rejects(tidyDownload(staging, "Astro Bot", games, { stripJunk: true, extract: true, repack: "folder" }, null), error);
+      }
+      assert.deepEqual(await readdir(games), [], "nothing reached the games folder");
+      const whole = path.join(tmp, "whole");
+      await mkdir(whole);
+      await writeFile(path.join(whole, "Game.part1.rar"), rar);
+      await writeFile(path.join(whole, "Game.part2.rar"), rar);
+      assert.equal(await incompleteDownload(whole), null);
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }
@@ -478,6 +532,35 @@ describe("importing from a downloads folder on another mount", () => {
     await app.inject({ method: "PUT", url: "/api/connectors", headers, payload: { ...SETTINGS, import: { mode: "move", folder, pathMappings: [] } } });
     return { app, ctx, folder, dm: ctx.downloads };
   }
+
+  it("leaves a downloads-folder entry alone while parts of it are still downloading", async () => {
+    const { app, ctx, folder } = await setup("partial");
+    await app.inject({ method: "PUT", url: "/api/connectors", headers, payload: { ...SETTINGS, import: { mode: "copy", folder, autoImportFolder: true, pathMappings: [] } } });
+    const name = "Astro Bot [FitGirl Repack]";
+    const src = path.join(folder, name);
+    await mkdir(src);
+    await writeFile(path.join(src, "Astro.Bot.part1.rar"), "Rar!\x1a\x07\x01\x00rar bytes");
+    await writeFile(path.join(src, "Astro.Bot.part2.rar.!qB"), "Rar!\x1a\x07");
+    // A stalled torrent: nothing has changed for an hour, so it looks settled.
+    const { utimes } = await import("node:fs/promises");
+    const old = new Date(Date.now() - 3600_000);
+    for (const f of ["Astro.Bot.part1.rar", "Astro.Bot.part2.rar.!qB", ""]) await utimes(path.join(src, f), old, old);
+
+    // Before: it was imported as a 5 MB "Packed" game holding part 1 alone.
+    await ctx.downloads.reconcile();
+    const items = (await app.inject({ url: "/api/downloads/folder", headers })).json().items as Array<{ name: string; status: string; settling: boolean; incomplete: string | null }>;
+    const item = items.find((i) => i.name === name)!;
+    assert.equal(item.status, "new");
+    assert.equal(item.settling, false);
+    assert.match(item.incomplete ?? "", /Astro\.Bot\.part2\.rar\.!qB is still downloading/);
+    assert.equal(ctx.library.list({ search: "astro" }).length, 0);
+
+    const res = await app.inject({ method: "POST", url: "/api/downloads/folder/import", headers, payload: { name } });
+    assert.notEqual(res.statusCode, 200);
+    assert.match(res.json().error, /isn't complete/);
+    assert.deepEqual((await readdir(root)).filter((n) => n.startsWith(".import") || /astro/i.test(n)), [], "nothing reached the games folder");
+    await app.close();
+  });
 
   it("finishes the import when the downloads share won't let go of the moved folder", async () => {
     const { app, dm, folder } = await setup("busy");
@@ -568,7 +651,7 @@ describe("finding a finished download without path mappings", () => {
     await app.inject({ method: "PUT", url: "/api/connectors", headers, payload: { ...SETTINGS, import: { mode: "move", folder, pathMappings: [] } } });
     const results = (await app.inject({ url: "/api/downloads/search?q=cool%20game", headers })).json();
     await app.inject({ method: "POST", url: "/api/downloads", headers, payload: { url: results[1].downloadUrl, title: name, protocol: "torrent" } });
-    Object.assign(fake.torrents[0]!, { name, content_path: `/data/games/${name}`, progress: 1, state: "stalledUP" });
+    Object.assign(fake.torrents[0]!, { name, content_path: `/data/games/${name}`, progress: 1, state: "stalledUP", size: 4 });
 
     // Before: "Finished download not found at /data/games/Unmapped.Game-TENOKE; check the path mappings".
     await ctx.downloads.reconcile();

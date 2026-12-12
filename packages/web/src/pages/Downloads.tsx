@@ -417,6 +417,7 @@ function DownloadsFolder({ onMessage }: { onMessage: (m: string) => void }) {
                 <small className="muted">
                   {formatBytes(i.sizeBytes)} · {new Date(i.modifiedAt).toLocaleString()}
                   {i.settling ? " · still being written" : ""}
+                  {i.incomplete && i.status !== "imported" ? ` · not complete yet: ${i.incomplete}` : ""}
                   {i.status === "imported" ? ` · imported to ${i.target}` : i.status !== "new" ? ` · ${i.status}` : ""}
                 </small>
                 {i.error && <small className="error"> · {i.error}</small>}
