@@ -14,7 +14,7 @@ import { resolveTorrent } from "./torrent.js";
 import { TransmissionClient } from "./transmission.js";
 import { SabnzbdClient } from "./sabnzbd.js";
 import { loadConnectorSettings, type ConnectorSettings } from "./settings.js";
-import { findInnoextract, findServerSevenZip, tidyDownload, type ImportProgress, type ProgressFn, type TidyOptions } from "./tidy.js";
+import { findInnoextract, findServerSevenZip, incompleteDownload, tidyDownload, type ImportProgress, type ProgressFn, type TidyOptions } from "./tidy.js";
 import type { ActiveDownload, DownloadClient, TorrentClient } from "./types.js";
 import { judgeRelease, type Judged } from "./rules.js";
 
@@ -23,6 +23,8 @@ export interface FolderItem {
   sizeBytes: number;
   modifiedAt: string;
   settling: boolean;
+  /** Why it isn't the whole game yet (parts still downloading or missing); not imported until that clears. */
+  incomplete: string | null;
   status: "new" | "importing" | "imported" | "failed" | "skipped";
   target: string | null;
   error: string | null;
@@ -120,6 +122,13 @@ const RM_RETRY = { recursive: true, force: true, maxRetries: 5, retryDelay: 500 
 async function hasData(p: string): Promise<boolean> {
   return (await folderSize(p)).size > 0;
 }
+
+const formatBytes = (n: number) => {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) (n /= 1024), i++;
+  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+};
 
 const sanitize = (name: string) => name.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "") || "download";
 
@@ -324,12 +333,14 @@ export class DownloadManager {
       if (!e.isDirectory() && !e.isFile()) continue;
       const { size, modified } = await folderSize(path.join(dir, e.name));
       const rec = done.get(e.name);
+      const incomplete = await incompleteDownload(path.join(dir, e.name)).catch(() => null);
       items.push({
         name: e.name,
         sizeBytes: size,
         modifiedAt: new Date(modified).toISOString(),
         // Still being written if anything in it changed in the last two minutes.
         settling: Date.now() - modified < 120_000,
+        incomplete,
         status: (rec?.status as FolderItem["status"]) ?? "new",
         target: rec?.target ?? null,
         error: rec?.error ?? null,
@@ -391,7 +402,8 @@ export class DownloadManager {
     const s = this.settings();
     if (!s.import.folder || !s.import.autoImportFolder) return;
     for (const item of await this.folderItems().catch(() => [])) {
-      if (item.status !== "new" || item.settling || claimed.has(item.name)) continue;
+      // A download that stalled for a while looks settled, so parts still downloading or missing hold it back too.
+      if (item.status !== "new" || item.settling || item.incomplete || claimed.has(item.name)) continue;
       await this.importFromFolder(item.name).catch((err: Error) => this.log.warn({ name: item.name, err: err.message }, "Folder import failed"));
     }
   }
@@ -477,6 +489,17 @@ export class DownloadManager {
       }
       const finished = l.progress >= 1 && (l.state === "completed" || l.state === "seeding");
       if (!finished || settings.import.mode === "off" || !source) continue;
+      // The client says it's done, so what's at the source should be about the size it reports. Much less means
+      // the path led somewhere else, or files are still on their way (moved from an incomplete folder, say).
+      // Torrent clients only: what they report is exactly what lands on disk (SABnzbd's count includes repair files).
+      const expected = l.wantedBytes ?? 0;
+      const onDisk = expected > 0 ? (await folderSize(source)).size : 0;
+      if (expected > 0 && onDisk > 0 && onDisk < expected * 0.9) {
+        this.db
+          .prepare("UPDATE downloads SET error = ? WHERE id = ?")
+          .run(`Waiting for the whole download: ${formatBytes(onDisk)} of ${formatBytes(expected)} is at ${source} so far. If it stays like this, check the path mappings`, r.id);
+        continue;
+      }
       try {
         this.db.prepare("UPDATE downloads SET status = 'importing' WHERE id = ?").run(r.id);
         // Sitting right in the downloads folder: import it the way that list does, so an earlier
@@ -557,6 +580,11 @@ export class DownloadManager {
     if (!s && !resume) {
       const folder = this.settings().import.folder;
       throw new Error(`Finished download not found at ${source}${folder ? ` or in the downloads folder (${folder})` : ""}; check the path mappings`);
+    }
+    // Half a game (parts still downloading, or missing) would land in the library as a tiny game that never installs.
+    if (!resume) {
+      const incomplete = await incompleteDownload(source);
+      if (incomplete) throw new Error(`The download isn't complete: ${incomplete}. Nothing was added to the library; let it finish (or download the missing parts) and import it again`);
     }
     if (platform) {
       await mkdir(targetDir, { recursive: true });

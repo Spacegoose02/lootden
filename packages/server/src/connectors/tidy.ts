@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { access, constants, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { groupArchiveSets, packageInfo, safeFolderName, versionLabel, setupKindOf } from "@lootden/shared";
+import { groupArchiveSets, missingArchiveVolumes, packageInfo, safeFolderName, versionLabel, setupKindOf } from "@lootden/shared";
 import { packageTitle } from "../catalog/scanner.js";
 import { cleanTitle } from "../metadata/titles.js";
 
@@ -23,6 +23,34 @@ export const DEFAULT_TIDY: TidyOptions = { stripJunk: true, extract: true, repac
 const JUNK_ANYWHERE = /\.(url|website|lnk|webloc|nfo|sfv|diz|torrent|md5|sha1|par2)$|^(thumbs\.db|desktop\.ini|\.ds_store)$/i;
 /** Clutter that only counts near the top of the release, so a game's own readme deep inside stays. */
 const JUNK_TOP = /^(_*(install(ation)?[ _-]*)?(tutorial|instructions?|how[ _-]*to[ _-]*install)\b.*|read[ _-]*me.*\.(txt|html?|pdf|rtf)|.*\b[\w-]+\.(com|net|org|to|ws|cc|io|me|xyz|info|ru)\b.*\.(txt|html?|png|jpe?g|gif)|.*\b(torrents?|games?|crack(s|ed)?|repacks?)\.(com|net|org|to|ws|cc)\b.*)$/i;
+
+/**
+ * Files a download tool is still writing: qBittorrent's ".!qB", uTorrent's ".!ut", BitComet's
+ * ".bc!", browsers' and LootDen's own ".part"/".crdownload", aria2's control file.
+ */
+export const UNFINISHED_FILE = /\.(!qb|!ut|bc!|part|partial|crdownload|aria2|opdownload)$/i;
+
+/** Names of the files under `dir` (or `dir` itself) that are still being downloaded. */
+export async function unfinishedFiles(dir: string): Promise<string[]> {
+  const s = await stat(dir).catch(() => null);
+  if (!s) return [];
+  if (!s.isDirectory()) return UNFINISHED_FILE.test(dir) ? [path.basename(dir)] : [];
+  return (await walk(dir)).filter((f) => !f.dir && UNFINISHED_FILE.test(f.name)).map((f) => path.relative(dir, f.path));
+}
+
+/**
+ * Why a download isn't the whole game yet: files still being written, or split archives with
+ * volumes missing (only part 1 of 12 came down). Null when nothing looks missing.
+ */
+export async function incompleteDownload(dir: string): Promise<string | null> {
+  const unfinished = await unfinishedFiles(dir);
+  if (unfinished.length) return `${unfinished.length === 1 ? `${unfinished[0]} is` : `${unfinished.length} files (${unfinished.slice(0, 3).join(", ")}${unfinished.length > 3 ? ", ..." : ""}) are`} still downloading`;
+  const s = await stat(dir).catch(() => null);
+  const files = s?.isDirectory() ? (await walk(dir)).filter((f) => !f.dir).map((f) => f.path) : s ? [dir] : [];
+  const missing = missingArchiveVolumes(files).map((f) => path.basename(f));
+  if (missing.length) return `the split archive is missing ${missing.length === 1 ? missing[0] : `${missing.length} parts (${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ", ..." : ""})`}`;
+  return null;
+}
 
 export function isJunk(name: string, depth: number): boolean {
   if (JUNK_ANYWHERE.test(name)) return true;
@@ -212,6 +240,10 @@ export async function tidyDownload(
   innoextract: string | null = null,
 ): Promise<TidyReport> {
   const report: TidyReport = { target: "", removed: [], extracted: [], warnings: [] };
+
+  // Half a game (parts still downloading, or missing) would show in the library as a tiny game that never installs.
+  const incomplete = await incompleteDownload(staging);
+  if (incomplete) throw new Error(`The download isn't complete: ${incomplete}. Nothing was added to the library; let it finish (or download the missing parts) and import it again`);
 
   // A broken archive would be imported as a game nobody can unpack, so stop here instead.
   const volumes = groupArchiveSets((await walk(staging)).filter((f) => !f.dir).map((f) => f.path)).flatMap((set) => set.volumes);

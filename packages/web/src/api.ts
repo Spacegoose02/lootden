@@ -377,6 +377,8 @@ export interface FolderItem {
   sizeBytes: number;
   modifiedAt: string;
   settling: boolean;
+  /** Why it isn't the whole game yet (parts still downloading or missing). */
+  incomplete: string | null;
   status: "new" | "importing" | "imported" | "failed" | "skipped";
   target: string | null;
   error: string | null;

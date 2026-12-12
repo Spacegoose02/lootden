@@ -149,6 +149,7 @@ export class QBittorrentClient implements TorrentClient {
       id: t.hash,
       name: t.name,
       sizeBytes: t.total_size ?? t.size,
+      wantedBytes: t.size,
       progress: t.progress,
       downloadSpeed: t.dlspeed,
       etaSeconds: t.eta >= 8640000 ? null : t.eta,
