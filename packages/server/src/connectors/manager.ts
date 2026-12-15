@@ -7,6 +7,7 @@ import { PC_PLATFORM, platformFor } from "@lootden/shared";
 import type { Library } from "../catalog/library.js";
 import { now, type Db } from "../db/database.js";
 import type { FetchLike } from "../metadata/http.js";
+import { searchQuery } from "../metadata/titles.js";
 import { ProwlarrClient, type SearchResult } from "./prowlarr.js";
 import { DelugeClient } from "./deluge.js";
 import { QBittorrentClient } from "./qbittorrent.js";
@@ -201,7 +202,7 @@ export class DownloadManager {
     const p = this.prowlarr();
     if (!p.configured) throw new Error("Prowlarr is not set up");
     const rules = this.settings().rules;
-    const judged = (await p.search(query)).map((r) => ({ ...r, ...judgeRelease(r, rules, wantedTitle) }));
+    const judged = (await p.search(searchQuery(query))).map((r) => ({ ...r, ...judgeRelease(r, rules, wantedTitle) }));
     const best = judged.filter((r) => r.allowed).sort((a, b) => b.score - a.score)[0];
     return judged.map((r) => ({ ...r, best: r === best }));
   }
