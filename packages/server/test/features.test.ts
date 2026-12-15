@@ -93,9 +93,14 @@ describe("wanted list, rules, alerts, scans, updates, journal and stats", () => 
 
   it("searches monitored wishlist games, announces finds and grabs the best one", async () => {
     const added: string[] = [];
+    const queries: string[] = [];
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.hostname === "prowlarr" && url.pathname === "/api/v1/search") {
+        queries.push(url.searchParams.get("query")!);
+        if (url.searchParams.get("query") === "Halo Campaign Evolved") {
+          return Response.json([{ guid: "h", title: "Halo.Campaign.Evolved-RUNE", size: 5e10, indexer: "Idx", protocol: "torrent", downloadUrl: "http://prowlarr/dl/h", seeders: 30 }]);
+        }
         return Response.json([
           { guid: "a", title: "Celeste OST", size: 1e8, indexer: "Idx", protocol: "torrent", downloadUrl: "http://prowlarr/dl/a", seeders: 50 },
           { guid: "b", title: "Celeste v1.4", size: 1e9, indexer: "Idx", protocol: "torrent", downloadUrl: "http://prowlarr/dl/b", seeders: 20 },
@@ -131,6 +136,12 @@ describe("wanted list, rules, alerts, scans, updates, journal and stats", () => 
     assert.deepEqual(added, [MAGNET]);
     assert.ok(grabbed.json().items[0].downloadId);
     assert.equal(ctx.notifier.list().alerts[0]!.kind, "grabbed");
+
+    // List feeds (Watchmask) title games "Name: Subtitle (2026)": the indexers get the name alone.
+    const halo = (await app.inject({ method: "POST", url: "/api/wishlist", headers, payload: { title: "Halo: Campaign Evolved (2026)" } })).json().items.find((i: { title: string }) => i.title.startsWith("Halo"));
+    const haloFound = (await app.inject({ method: "POST", url: `/api/wishlist/${halo.id}/search`, headers })).json();
+    assert.equal(queries.at(-1), "Halo Campaign Evolved");
+    assert.equal(haloFound.found?.title, "Halo.Campaign.Evolved-RUNE");
 
     // Unwatched games are skipped by the scheduled pass.
     const other = (await app.inject({ method: "POST", url: "/api/wishlist", headers, payload: { title: "Hollow Knight" } })).json().items.find((i: { title: string }) => i.title === "Hollow Knight");

@@ -25,6 +25,19 @@ export function cleanTitle(source: string): CleanTitle {
   return { query: s || source, year };
 }
 
+/**
+ * A list title as an indexer query: "Halo: Campaign Evolved (2026)" -> "Halo Campaign Evolved".
+ * List feeds (Watchmask) add the year in brackets, and most indexers then match nothing.
+ */
+export function searchQuery(title: string): string {
+  const q = title
+    .replace(/[([{][^)\]}]*[)\]}]/g, " ")
+    .replace(/[:™®©]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return q || title.trim();
+}
+
 function normalize(s: string): string[] {
   return s
     .toLowerCase()
