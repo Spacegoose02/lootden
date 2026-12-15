@@ -16,7 +16,7 @@ import {
   type BrowserPolicy,
   type SearchEngine,
 } from "@lootden/client";
-import { STREAM_OVERLAY_WORLD, streamAsksScript, streamOverlayScript } from "./stream-overlay.js";
+import { STREAM_OVERLAY_WORLD, streamAsksScript, streamMenuFromPadScript, streamOverlayScript } from "./stream-overlay.js";
 import { videoKickScript, videoWatchScript } from "./video-watch.js";
 import { downloadLinkKind, downloadLinkTitle, isStreamFit, isXboxPlayUrl, isXboxRemoteStreamUrl, isXboxStreamUrl, nextStreamFit, streamFitCss, type DownloadLinkKind, type StreamFit } from "@lootden/shared";
 import type { SettingsStore } from "./settings.js";
@@ -72,6 +72,10 @@ export interface BrowserDeps {
   openLibrary?: () => void;
   /** Brings LootDen's in-game menu up over the browser with Bandit open (the stream's 🦝 button). */
   openBandit?: () => void;
+  /** Brings LootDen's in-game menu up over the browser (the stream menu's In-game menu button). */
+  openMenu?: () => void;
+  /** An Xbox stream opened in a tab (true), or the last one closed (false). */
+  onStreaming?: (streaming: boolean) => void;
 }
 
 /** A link the page offered (a magnet, a .torrent, a link picked with right click) waiting for a yes in the toolbar. */
@@ -148,6 +152,24 @@ export class WebBrowser {
 
   get isOpen(): boolean {
     return !!this.win && !this.win.isDestroyed();
+  }
+
+  /** An Xbox stream is open in a tab (remote play or cloud gaming), so the in-game menu keys stay on. */
+  get streaming(): boolean {
+    return !!this.streamWatch;
+  }
+
+  /** The tab in front is an Xbox stream and the browser isn't parked behind LootDen's own pages. */
+  get streamShown(): boolean {
+    const wc = this.tab?.view?.webContents;
+    return this.isOpen && !this.parkedAway && !!wc && !wc.isDestroyed() && isXboxStreamUrl(wc.getURL());
+  }
+
+  /** Opens (or closes) the menu on the stream in front, for LootDen's controller watcher. False when there's none to open. */
+  async toggleStreamMenu(): Promise<boolean> {
+    const wc = this.tab?.view?.webContents;
+    if (!this.streamShown || !wc) return false;
+    return (await wc.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: streamMenuFromPadScript }]).catch(() => false)) === true;
   }
 
   /** Open but stepped aside for LootDen's own pages (the toolbar's Library button). */
@@ -608,7 +630,7 @@ export class WebBrowser {
     const stream = isXboxStreamUrl(wc.getURL());
     // LootDen's own menu on the stream: how to change the fit with no toolbar, keyboard or mouse.
     if (stream) {
-      void wc.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: streamOverlayScript(this.fit, { bandit: !!this.deps.openBandit }) }]).catch(() => {});
+      void wc.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: streamOverlayScript(this.fit, { bandit: !!this.deps.openBandit, menu: !!this.deps.openMenu }) }]).catch(() => {});
       // Sound over a black screen: notices the picture stopping and gets it back.
       void wc.executeJavaScriptInIsolatedWorld(STREAM_OVERLAY_WORLD, [{ code: videoWatchScript }]).catch(() => {});
       this.watchStreams();
@@ -626,10 +648,11 @@ export class WebBrowser {
   private watchStreams(): void {
     if (this.streamWatch) return;
     this.streamWatch = setInterval(() => {
-      const streams = this.tabs.filter((t) => t.view && !t.view.webContents.isDestroyed() && isXboxStreamUrl(t.view.webContents.getURL()));
+      const streams = this.isOpen ? this.tabs.filter((t) => t.view && !t.view.webContents.isDestroyed() && isXboxStreamUrl(t.view.webContents.getURL())) : [];
       if (!streams.length) {
         clearInterval(this.streamWatch);
         this.streamWatch = undefined;
+        this.deps.onStreaming?.(false);
         return;
       }
       for (const t of streams) {
@@ -642,6 +665,10 @@ export class WebBrowser {
               }
               if (ask === "bandit") {
                 this.deps.openBandit?.();
+                continue;
+              }
+              if (ask === "menu") {
+                this.deps.openMenu?.();
                 continue;
               }
               if (ask === "toolbar:show" || ask === "toolbar:hide") {
@@ -659,6 +686,7 @@ export class WebBrowser {
           .catch(() => {});
       }
     }, 300);
+    this.deps.onStreaming?.(true);
   }
 
   // ---- Layout and state --------------------------------------------------------------

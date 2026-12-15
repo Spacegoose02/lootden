@@ -14,7 +14,7 @@ import { STREAM_FITS, STREAM_FIT_LABELS, type StreamFit } from "@lootden/shared"
  */
 export const STREAM_OVERLAY_WORLD = 1078;
 
-export function streamOverlayScript(fit: StreamFit, opts: { bandit?: boolean } = {}): string {
+export function streamOverlayScript(fit: StreamFit, opts: { bandit?: boolean; menu?: boolean } = {}): string {
   const fits = STREAM_FITS.map((f) => ({ id: f, label: STREAM_FIT_LABELS[f].replace(/ \(.*\)$/, "") }));
   return `(() => {
   const FITS = ${JSON.stringify(fits)};
@@ -53,12 +53,13 @@ export function streamOverlayScript(fit: StreamFit, opts: { bandit?: boolean } =
     buttons.push(b);
   };
   for (const f of FITS) add(f.label, () => { w.__lootdenStreamAsks.push("fit:" + f.id); w.__lootdenStreamFit = f.id; refresh(); }, f.id);
+  if (${opts.menu ? "true" : "false"}) add("🎮 In-game menu", () => { close(); w.__lootdenStreamAsks.push("menu"); });
   if (${opts.bandit ? "true" : "false"}) add("🦝 Ask Bandit", () => { close(); w.__lootdenStreamAsks.push("bandit"); });
   add("Exit full screen", () => { close(); document.exitFullscreen && document.exitFullscreen().catch(() => {}); });
   add("Close", () => close());
   const hint = document.createElement("div");
   hint.className = "hint";
-  hint.textContent = "Controller: left and right to choose, A to pick, B to close. The buttons also reach the game.";
+  hint.textContent = "Hold View + Menu to open this over remote play. Left and right to choose, A to pick, B to close. The buttons also reach the game.";
   panel.appendChild(hint);
   root.appendChild(css);
 
@@ -141,17 +142,19 @@ export function streamOverlayScript(fit: StreamFit, opts: { bandit?: boolean } =
   let padOpen = false;
   let last = {};
   function poll() {
-    const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find((p) => p && p.connected);
-    if (pad) {
-      const down = (i) => !!(pad.buttons[i] && pad.buttons[i].pressed);
+    // Every connected pad, not just the first: a second device (a virtual pad, a handheld's own
+    // controls, a remote) can sit in slot 0 and never press anything. Buttons count from any of them.
+    const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((p) => p && p.connected);
+    if (pads.length) {
+      const down = (i) => pads.some((p) => !!(p.buttons[i] && p.buttons[i].pressed));
       const combo = down(8) && down(9);
       if (combo && !comboSince) comboSince = performance.now();
       if (!combo) comboSince = 0;
       if (comboSince && performance.now() - comboSince > 1000) {
         comboSince = Infinity;
-        isOpen ? close() : open(true);
+        toggleFromPad();
       }
-      const x = pad.axes[0] || 0;
+      const x = pads.reduce((a, p) => (Math.abs(p.axes[0] || 0) > Math.abs(a) ? p.axes[0] || 0 : a), 0);
       const now = { a: down(0), b: down(1), left: down(14) || x < -0.6, right: down(15) || x > 0.6 };
       const pressed = (k) => now[k] && !last[k];
       if (isOpen && padOpen) {
@@ -165,10 +168,21 @@ export function streamOverlayScript(fit: StreamFit, opts: { bandit?: boolean } =
     requestAnimationFrame(poll);
   }
   requestAnimationFrame(poll);
-  w.__lootdenStreamMenu = { refresh };
+  // LootDen also watches the controller outside the page and asks for the menu when the combo is
+  // held, so one press can arrive twice: a second toggle within a moment of the first is that press again.
+  let toggledAt = -Infinity;
+  function toggleFromPad() {
+    if (performance.now() - toggledAt < 1500) return;
+    toggledAt = performance.now();
+    isOpen ? close() : open(true);
+  }
+  w.__lootdenStreamMenu = { refresh, toggleFromPad };
   refresh();
 })()`;
 }
+
+/** Opens (or closes) the stream menu for LootDen's own controller watcher, as if View + Menu was held on the page. */
+export const streamMenuFromPadScript = `(() => { const m = window.__lootdenStreamMenu; if (m && m.toggleFromPad) { m.toggleFromPad(); return true; } return false; })()`;
 
 /** Collects what the person picked in the stream menu since the last look. */
 export const streamAsksScript = `(() => { const a = window.__lootdenStreamAsks || []; window.__lootdenStreamAsks = []; return a; })()`;
