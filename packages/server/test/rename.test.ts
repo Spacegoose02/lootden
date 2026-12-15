@@ -23,7 +23,7 @@ describe("the rename to LootDen", () => {
     const a = avatarSvg("4f2a9c0b11de");
     assert.equal(a, avatarSvg("4f2a9c0b11de"));
     assert.notEqual(a, avatarSvg("another"));
-    assert.match(a, /^<svg[^>]*viewBox="0 0 64 64"/);
+    assert.match(a, /^<svg[^>]*viewBox="0 0 80 80"/);
     const pictures = new Set(Array.from({ length: 60 }, (_, i) => avatarSvg(`seed${i}`)));
     assert.equal(pictures.size, 60);
   });
