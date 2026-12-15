@@ -2,7 +2,7 @@ import { XMLParser } from "fast-xml-parser";
 import { json, now, type Db } from "../db/database.js";
 import type { Library } from "../catalog/library.js";
 import { titleKey } from "../metadata/calendar.js";
-import { cleanTitle } from "../metadata/titles.js";
+import { cleanTitle, libraryMatcher } from "../metadata/titles.js";
 import type { FetchLike } from "../metadata/http.js";
 import { steamCover } from "../metadata/steam.js";
 
@@ -20,7 +20,7 @@ export interface WishItem {
   dateText: string | null;
   sources: WishSource[];
   addedAt: string;
-  /** The library game with the same title, once it's in. */
+  /** The library game with the same title (ignoring case, punctuation, a year and edition names), once it's in. */
   libraryId: string | null;
   /** On the wanted list: searched for on a schedule until it's in the library. */
   monitored: boolean;
@@ -96,6 +96,15 @@ const steamAppIn = (s: string | null | undefined) => {
   const m = s?.match(/store\.steampowered\.com\/app\/(\d+)/);
   return m ? Number(m[1]) : null;
 };
+
+/** A Steam store item's release: an exact day when the store has one, otherwise its wording ("Q1 2027", "Coming soon"). */
+function steamDates(d: StoreItem | undefined): { releaseDate: string | null; dateText: string | null } {
+  const release = d?.release;
+  return {
+    releaseDate: release?.steam_release_date && !release.custom_release_date_message ? day(release.steam_release_date) : null,
+    dateText: release?.is_coming_soon ? (release.custom_release_date_message ?? release.coming_soon_display ?? "Coming soon") : null,
+  };
+}
 
 /** "Game.Name.v1.2-GROUP" style names become "Game Name"; ordinary titles ("Half-Life 2") are left alone. */
 export function listTitle(raw: string): string {
@@ -215,7 +224,7 @@ export class WishlistService {
 
   /** Visible entries, newest first, each linked to the library game when there is one. */
   list(): WishItem[] {
-    const byTitle = new Map(this.library.list({}).map((g) => [titleKey(g.title), g.id]));
+    const inLibrary = libraryMatcher(this.library.list({}));
     return (this.db.prepare("SELECT * FROM wishlist WHERE hidden = 0 ORDER BY added_at DESC, id DESC").all() as unknown as Row[]).map((r) => ({
       id: r.id,
       title: r.title,
@@ -226,7 +235,7 @@ export class WishlistService {
       dateText: r.date_text,
       sources: json<WishSource[]>(r.sources, []),
       addedAt: r.added_at,
-      libraryId: byTitle.get(r.title_key) ?? null,
+      libraryId: inLibrary(r.title),
       monitored: r.monitored === 1,
       searchedAt: r.searched_at,
       found: json<FoundRelease | null>(r.found, null),
@@ -386,16 +395,13 @@ export class WishlistService {
       const keep = new Set<number>();
       for (const appId of appIds) {
         const d = details.get(appId);
-        const release = d?.release;
-        const coming = release?.is_coming_soon;
         this.upsert(
           {
             title: d?.name ?? `Steam app ${appId}`,
             steamAppId: appId,
             url: `https://store.steampowered.com/app/${appId}/`,
             image: steamArt(d) ?? steamCover(String(appId)),
-            releaseDate: release?.steam_release_date && !release.custom_release_date_message ? day(release.steam_release_date) : null,
-            dateText: coming ? (release?.custom_release_date_message ?? release?.coming_soon_display ?? "Coming soon") : null,
+            ...steamDates(d),
           },
           { kind: "steam", name: "Steam wishlist" },
         );
@@ -415,16 +421,16 @@ export class WishlistService {
   private coverTried = new Map<number, number>();
 
   /**
-   * Covers for entries that came without one (a feed with no images, a title added by hand):
-   * the Steam store's tall cover for the game of the same name. A match also links the entry to
-   * that Steam app, unless another entry already has it.
+   * Covers and release dates for entries that came without them (a list feed such as Watchmask,
+   * a title added by hand): the Steam store's tall cover and release date for the game of the
+   * same name. A match also links the entry to that Steam app, unless another entry already has
+   * it. Entries still without an exact day are looked at again once a day, so "Coming soon"
+   * becomes a date once the store has one.
    */
   async fillCovers(): Promise<number> {
-    const rows = this.db.prepare("SELECT id, title, steam_app_id FROM wishlist WHERE hidden = 0 AND (image IS NULL OR image = '')").all() as Array<{
-      id: number;
-      title: string;
-      steam_app_id: number | null;
-    }>;
+    const rows = this.db
+      .prepare("SELECT id, title, steam_app_id, image, release_date FROM wishlist WHERE hidden = 0 AND (image IS NULL OR image = '' OR release_date IS NULL)")
+      .all() as Array<{ id: number; title: string; steam_app_id: number | null; image: string | null; release_date: string | null }>;
     let filled = 0;
     for (const r of rows) {
       const tried = this.coverTried.get(r.id);
@@ -433,8 +439,15 @@ export class WishlistService {
       const appId = r.steam_app_id ?? (await this.steamMatch(r.title).catch(() => null));
       if (!appId) continue;
       const taken = this.db.prepare("SELECT 1 FROM wishlist WHERE steam_app_id = ? AND id != ?").get(appId, r.id);
-      const art = steamArt((await this.storeItems([appId])).get(appId)) ?? steamCover(String(appId));
-      this.db.prepare("UPDATE wishlist SET image = ?, steam_app_id = COALESCE(steam_app_id, ?) WHERE id = ?").run(art, taken ? null : appId, r.id);
+      const item = (await this.storeItems([appId])).get(appId);
+      const art = r.image ? r.image : (steamArt(item) ?? steamCover(String(appId)));
+      const dates = item?.release ? steamDates(item) : null;
+      this.db
+        .prepare(
+          `UPDATE wishlist SET image = ?, steam_app_id = COALESCE(steam_app_id, ?),
+             release_date = COALESCE(?, release_date), date_text = CASE WHEN ? IS NOT NULL THEN NULL ELSE COALESCE(?, date_text) END WHERE id = ?`,
+        )
+        .run(art, taken ? null : appId, dates?.releaseDate ?? null, dates?.releaseDate ?? null, dates?.dateText ?? null, r.id);
       filled++;
     }
     return filled;

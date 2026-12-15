@@ -3,6 +3,7 @@ import type { Library } from "../catalog/library.js";
 import type { DownloadManager } from "../connectors/manager.js";
 import { now, type Db } from "../db/database.js";
 import { titleKey } from "../metadata/calendar.js";
+import { libraryMatcher } from "../metadata/titles.js";
 import type { WantedService } from "./wanted.js";
 import type { WishlistService } from "./wishlist.js";
 
@@ -78,10 +79,10 @@ export class RequestService {
          ${userId === null ? "" : "WHERE r.user_id = ?"} ORDER BY r.created_at DESC, r.id DESC`,
       )
       .all(...(userId === null ? [] : [userId])) as unknown as Row[];
-    const inLibrary = new Map(this.library.list({}).map((g) => [titleKey(g.title), g.id]));
+    const inLibrary = libraryMatcher(this.library.list({}));
     const wishes = new Map(this.wishlist.list().map((w) => [w.id, w]));
     const out = rows.map((r): GameRequest => {
-      const libraryId = inLibrary.get(r.title_key) ?? null;
+      const libraryId = inLibrary(r.title);
       const wish = r.wish_id ? wishes.get(r.wish_id) : undefined;
       const download = wish?.downloadId ? this.downloads.get(wish.downloadId) : undefined;
       const status: RequestStatus =
