@@ -136,7 +136,13 @@ describe("wishlist, list feeds and the calendar", () => {
         const input = JSON.parse(url.searchParams.get("input_json")!);
         assert.equal(input.data_request.include_assets, true);
         const art: Record<number, object> = {
-          2300230: { appid: 2300230, assets: { asset_url_format: "steam/apps/2300230/abc123/${FILENAME}?t=1", library_capsule: "library_600x900.jpg", header: "header.jpg" } },
+          2300230: {
+            appid: 2300230,
+            assets: { asset_url_format: "steam/apps/2300230/abc123/${FILENAME}?t=1", library_capsule: "library_600x900.jpg", header: "header.jpg" },
+            release: { is_coming_soon: true, coming_soon_display: "Q2 2027" },
+          },
+          // Ski-E-O has a feed cover but no date: the store's release day fills it in, the cover stays.
+          3100310: { appid: 3100310, name: "Ski-E-O! Ski Resort Tycoon", release: { steam_release_date: 1784548800 } },
         };
         return Response.json({ response: { store_items: input.ids.map((i: { appid: number }) => art[i.appid]).filter(Boolean) } });
       }
@@ -147,6 +153,7 @@ describe("wishlist, list feeds and the calendar", () => {
           Rooted: [{ id: 2300230, name: "Rooted", type: "app" }],
           // Only a different game by a similar name: no cover is better than the wrong one.
           "Police Officer": [{ id: 999, name: "Police Officer Simulator", type: "app" }],
+          "Ski-E-O! Ski Resort Tycoon": [{ id: 3100310, name: "Ski-E-O! Ski Resort Tycoon", type: "app" }],
         };
         return Response.json({ total: 1, items: items[term] ?? [] });
       }
@@ -162,7 +169,10 @@ describe("wishlist, list feeds and the calendar", () => {
     assert.equal(byTitle("Rooted (2027)").steamAppId, 2300230);
     assert.equal(byTitle("Police Officer (2026)").image, null);
     assert.equal(byTitle("Ski-E-O! Ski Resort Tycoon (2026)").image, "https://images.igdb.com/igdb/image/upload/t_cover_big/ski.jpg");
-    assert.ok(!searches.includes("Ski-E-O! Ski Resort Tycoon"), "entries with a feed cover aren't looked up");
+    // Feed entries come without dates; the Steam store's release fills them in.
+    assert.equal(byTitle("Rooted (2027)").dateText, "Q2 2027");
+    assert.equal(byTitle("Ski-E-O! Ski Resort Tycoon (2026)").releaseDate, "2026-07-20");
+    assert.equal(byTitle("Police Officer (2026)").releaseDate, null);
 
     // A miss isn't searched again on every sync.
     const before = searches.length;

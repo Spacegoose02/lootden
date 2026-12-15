@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { after, before, describe, it } from "node:test";
 import type { GameDetail } from "@lootden/shared";
 import { kidSafeFromRatings } from "../src/metadata/ratings.js";
-import { cleanTitle, titleSimilarity } from "../src/metadata/titles.js";
+import { cleanTitle, libraryMatcher, looseTitleKey, titleSimilarity } from "../src/metadata/titles.js";
 import { makeApp, makeLibrary } from "./helpers.js";
 
 let root: string;
@@ -88,6 +88,33 @@ describe("title cleaning and matching", () => {
     assert.deepEqual(cleanTitle("Grand Theft Auto V [FitGirl Repack]"), { query: "Grand Theft Auto V", year: null });
     assert.deepEqual(cleanTitle("Prey (2017) MULTi12-ElAmigos.part1.rar"), { query: "Prey", year: 2017 });
     assert.equal(cleanTitle("DOOM_Eternal_Build_8873").query, "DOOM Eternal");
+  });
+
+  it("matches wishlist titles to library games despite case, punctuation, years and editions", () => {
+    const same = (a: string, b: string) => assert.equal(looseTitleKey(a), looseTitleKey(b), `${a} = ${b}`);
+    const differ = (a: string, b: string) => assert.notEqual(looseTitleKey(a), looseTitleKey(b), `${a} != ${b}`);
+    same("Garfield: Escape from Monday (2026)", "Garfield Escape From Monday");
+    same("The Witcher® 3: Wild Hunt - Game of the Year Edition", "Witcher III Wild Hunt");
+    same("Cyberpunk 2077: Ultimate Edition", "CYBERPUNK 2077");
+    same("Death Stranding Director's Cut", "Death Stranding");
+    same("Pokémon Legends", "Pokemon Legends");
+    same("Prey (2017)", "Prey");
+    same("Ratchet & Clank", "Ratchet and Clank");
+    differ("Spider-Man", "Spider");
+    differ("Half-Life 2", "Half-Life");
+    differ("Blade Runner 2049", "Blade Runner");
+    differ("Police Officer", "Police Officer Simulator");
+
+    const find = libraryMatcher([
+      { id: "dlc", title: "Garfield Escape from Monday", kind: "dlc" },
+      { id: "game", title: "Garfield Escape from Monday", kind: "game" },
+      { id: "folder", title: "Hollow Knigt", source: "Hollow.Knight.v1.5-GOG", kind: "game" },
+      { id: "rooted", title: "Rooted", kind: "game" },
+    ]);
+    assert.equal(find("Garfield: Escape from Monday (2026)"), "game", "full games win over DLC of the same name");
+    assert.equal(find("Hollow Knight"), "folder", "the folder name counts when the title is off");
+    assert.equal(find("Rooted (2027)"), "rooted");
+    assert.equal(find("Rooted Deluxe"), null);
   });
 
   it("scores roman numerals, articles and punctuation as equal", () => {

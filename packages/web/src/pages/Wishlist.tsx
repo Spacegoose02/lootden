@@ -7,15 +7,21 @@ import { FindDownloads } from "../components/FindDownloads";
 import { PriceSettingsPanel, WishPriceLine } from "../components/Integrations";
 import type { WishPrices } from "../api";
 
-type Filter = "all" | "wanted" | "missing" | "owned" | "upcoming";
+type Filter = "all" | "wanted" | "missing" | "owned" | "out" | "upcoming";
 
-const when = (w: WishItem) => {
+/** When it comes out: "out" once the release day has passed (or the title's year is over), with the date as a hint. */
+const when = (w: WishItem): { out: boolean; label: string } | null => {
   if (w.releaseDate) {
     const d = new Date(`${w.releaseDate}T12:00:00`);
     const label = d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-    return d.getTime() > Date.now() ? `Out ${label}` : `Released ${label}`;
+    return d.getTime() > Date.now() ? { out: false, label: `Out ${label}` } : { out: true, label: `Released ${label}` };
   }
-  return w.dateText ?? null;
+  if (w.dateText) return { out: false, label: w.dateText };
+  // List feeds (Watchmask) name the year in the title, "Rooted (2027)", until the store has a date.
+  const year = Number(w.title.match(/\((\d{4})\)\s*$/)?.[1]);
+  if (!year) return null;
+  const now = new Date().getFullYear();
+  return year < now ? { out: true, label: `Released ${year}` } : { out: false, label: year === now ? "Coming soon" : `Coming ${year}` };
 };
 
 /**
@@ -60,7 +66,8 @@ export function Wishlist() {
     if (filter === "missing") return all.filter((i) => !i.libraryId);
     if (filter === "wanted") return all.filter((i) => i.monitored && !i.libraryId).sort((a, b) => Number(!!b.found) - Number(!!a.found));
     if (filter === "owned") return all.filter((i) => i.libraryId);
-    if (filter === "upcoming") return all.filter((i) => (i.releaseDate ? i.releaseDate > today : !!i.dateText)).sort((a, b) => (a.releaseDate ?? "9999").localeCompare(b.releaseDate ?? "9999"));
+    if (filter === "out") return all.filter((i) => !i.libraryId && when(i)?.out);
+    if (filter === "upcoming") return all.filter((i) => (i.releaseDate ? i.releaseDate > today : when(i)?.out === false)).sort((a, b) => (a.releaseDate ?? "9999").localeCompare(b.releaseDate ?? "9999"));
     return all;
   }, [data, filter]);
 
@@ -113,8 +120,9 @@ export function Wishlist() {
             [
               ["all", `All ${data.items.length}`],
               ...(isAdmin ? ([["wanted", `Wanted ${data.items.filter((i) => i.monitored && !i.libraryId).length}`]] as const) : []),
-              ["missing", "Not in library"],
-              ["owned", "In library"],
+              ["missing", `Not in library ${data.items.filter((i) => !i.libraryId).length}`],
+              ["owned", `In library ${data.items.filter((i) => i.libraryId).length}`],
+              ["out", `Out now ${data.items.filter((i) => !i.libraryId && when(i)?.out).length}`],
               ["upcoming", "Coming out"],
             ] as const
           ).map(([f, label]) => (
@@ -131,18 +139,18 @@ export function Wishlist() {
       {data && items.length === 0 && <p className="muted">{data.items.length ? "Nothing here with this filter." : "Your wishlist is empty."}</p>}
       <div className="wish-grid">
         {items.map((w) => (
-          <div key={w.id} className="wish-card">
+          <div key={w.id} className={`wish-card${w.libraryId ? " owned" : ""}`}>
             <Link to={w.libraryId ? `/games/${w.libraryId}` : w.steamAppId ? `/discover/steam/${w.steamAppId}` : `/discover?q=${encodeURIComponent(w.title)}`} className="wish-art">
               {w.image && !brokenArt.has(w.image) ? (
                 <img src={w.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBrokenArt((b) => new Set(b).add(w.image!))} />
               ) : (
                 <span className="wish-blank">{w.title.slice(0, 1)}</span>
               )}
-              {w.libraryId && <span className="tag in-library">In library</span>}
+              {w.libraryId && <span className="tag in-library">✓ In library</span>}
             </Link>
             <div className="wish-body">
               <strong>{w.title}</strong>
-              {when(w) && <small className="muted">{when(w)}</small>}
+              <ReleaseLine w={w} />
               <span className="inline wrap">
                 {w.sources.map((s) => (
                   <span key={s.kind === "feed" ? `feed${s.id}` : s.kind} className={`badge small source-${s.kind}`}>
@@ -150,6 +158,11 @@ export function Wishlist() {
                   </span>
                 ))}
               </span>
+              {w.libraryId && (
+                <Link className="button small primary wish-owned" to={`/games/${w.libraryId}`} title="This game is already in the LootDen library">
+                  ✓ In library · Open game
+                </Link>
+              )}
               {prices && !w.libraryId && <WishPriceLine wishId={w.id} data={prices} canEdit={!kid} onChange={setPrices} />}
               {isAdmin && !w.libraryId && <WantedLine w={w} busy={busy} run={run} />}
               <span className="inline wrap wish-actions">
@@ -176,6 +189,23 @@ export function Wishlist() {
       </div>
     </div>
   );
+}
+
+/** "Out now" once a game is released (unless it's already in the library), otherwise when it's due. */
+function ReleaseLine({ w }: { w: WishItem }) {
+  const r = when(w);
+  if (!r) return null;
+  if (r.out && !w.libraryId) {
+    return (
+      <span className="inline">
+        <span className="badge small out-now" title={r.label}>
+          Out now
+        </span>
+        <small className="muted">{r.label}</small>
+      </span>
+    );
+  }
+  return <small className="muted">{r.label}</small>;
 }
 
 const since = (iso: string) => {

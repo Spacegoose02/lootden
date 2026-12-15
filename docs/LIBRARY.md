@@ -259,7 +259,12 @@ Finished downloads are copied or moved into `/games`. Each step can be turned of
 ## Wishlist, Discover and release sources
 
 - **Wishlist:** sync a public Steam wishlist (Settings, Steam & wishlist), add RSS/Atom
-  lists, or add games from Discover. Wishlist games you already own are marked.
+  lists (such as Watchmask), or add games from Discover. Games already in the library get
+  a **✓ In library** badge and an **Open game** button; titles match regardless of case,
+  punctuation, a "(2026)" year or an edition name ("Deluxe Edition", "GOTY"). Released games
+  you don't have yet show **Out now**. The tabs filter by **Not in library**, **In library**,
+  **Out now** and **Coming out**. List feeds don't carry release dates, so LootDen looks each
+  game up on the Steam store and fills the date in, checking again daily until there's a day.
 - **Release sources:** Settings, Release sources lists feeds of new games (GOG new
   releases, itch.io new games, any RSS/Atom feed, or one you write). New entries show on
   Discover, and you get an alert when a wishlist game appears. To add your own source,

@@ -5821,3 +5821,17 @@ html[data-lootden-frame] .lightbox {
   width: min(260px, 40vw);
   flex: none;
 }
+/* Wishlist entries whose game is already in the library: an accent outline and an "Open game" button. */
+.wish-card.owned {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.wish-body .wish-owned {
+  align-self: stretch;
+  text-align: center;
+}
+.badge.out-now {
+  border-color: var(--good);
+  color: var(--good);
+  font-weight: 700;
+}
