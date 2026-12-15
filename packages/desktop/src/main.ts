@@ -183,7 +183,7 @@ import { isExternalLink, isFile, onOrigin, permissionAllowed } from "./links.js"
 import { SettingsStore, type DesktopSettings } from "./settings.js";
 import { WebBrowser } from "./browser.js";
 import { XboxRemote } from "./xbox.js";
-import { PadWatcher } from "./padwatch.js";
+import { PadWatcher, padWatchWanted } from "./padwatch.js";
 import { TruckMods } from "./truckmods.js";
 import { TruckModList } from "./truckmodlist.js";
 import { StardewMods } from "./stardewmods.js";
@@ -624,6 +624,8 @@ function markRunning(gameId: string, title: string, source: PlaySource, stop?: A
   nowRunning.set(gameId, { game: { gameId, title, source, startedAt: new Date().toISOString() }, stop });
   lastPlayingNow = [...nowRunning.values()].map((r) => r.game);
   updateScreenshotKey(true);
+  // The combo works from the start of the game, not from the next heartbeat (which never comes signed out).
+  updatePadWatch();
   updateDiscord();
   updateHueSync();
   scheduleHeartbeat(1000);
@@ -944,7 +946,8 @@ function updateScreenshotKey(gamesRunning: boolean): void {
       shotKeyOn = false;
     }
   }
-  const wantMenu = gamesRunning && (settings.get().overlay ?? "view-menu") !== "off";
+  // The menu key also works over an Xbox stream in the browser (remote play, cloud gaming).
+  const wantMenu = (gamesRunning || !!browser?.streaming) && (settings.get().overlay ?? "view-menu") !== "off";
   if (wantMenu !== overlayKeyOn) {
     if (wantMenu) {
       overlayKeyOn = globalShortcut.register(OVERLAY_KEY.replace("Ctrl", "CommandOrControl"), () => void overlayFromKey());
@@ -1022,9 +1025,31 @@ let overlayGameWindow = 0;
 let overlayStream: { title: string; bandit: boolean } | null = null;
 const padWatch = new PadWatcher(
   () => settings.get().overlay ?? "view-menu",
-  () => toggleOverlay(),
+  () => void overlayFromCombo(),
   (msg) => overlayLog(msg),
 );
+
+/** The window is the browser showing an Xbox stream (or, with no window to go by, the browser has the focus). */
+function streamInFront(front: number): boolean {
+  const bw = browser?.window;
+  if (!bw || bw.isDestroyed() || !browser.streamShown) return false;
+  return front ? front === nativeWindowId(bw) : bw.isFocused();
+}
+
+/**
+ * The controller combo was held. Over an Xbox stream, View + Menu is the stream menu's own combo:
+ * the stream menu opens (the page may miss the press, so LootDen asks for it too) and the in-game
+ * menu is one button away there. The Xbox button combo opens the in-game menu straight over the stream.
+ */
+async function overlayFromCombo(): Promise<void> {
+  const front = padWatch.windowAtCombo;
+  if (!overlayOpen && (settings.get().overlay ?? "view-menu") === "view-menu" && streamInFront(front)) {
+    const opened = await browser.toggleStreamMenu();
+    overlayLog(opened ? "combo held over the stream: stream menu toggled" : "combo held over the stream: no stream menu, opening the in-game menu");
+    if (opened) return;
+  }
+  toggleOverlay();
+}
 
 /**
  * What the in-game menu did, in overlay.log next to the settings (kept under 256 KB), so a menu
@@ -1040,11 +1065,15 @@ function overlayLog(msg: string): void {
   }
 }
 
-/** The watcher only runs while something is being played, so it costs nothing the rest of the time. */
+/** The watcher only runs while something is being played (or streamed), so it costs nothing the rest of the time. */
 function updatePadWatch(): void {
-  const busy = playing.size > 0 || nowRunning.size > 0 || lastPlayingNow.length > 0;
-  const want = busy && (settings.get().overlay ?? "view-menu") !== "off";
-  if (want !== padWatch.running) overlayLog(want ? `controller watcher on (combo: ${settings.get().overlay ?? "view-menu"})` : "controller watcher off");
+  const combo = settings.get().overlay ?? "view-menu";
+  const want = padWatchWanted({
+    gamesRunning: playing.size > 0 || nowRunning.size > 0 || lastPlayingNow.length > 0,
+    streaming: !!browser?.streaming,
+    combo,
+  });
+  if (want !== padWatch.wanted) overlayLog(want ? `controller watcher on (combo: ${combo}${browser?.streaming ? ", Xbox stream open" : ""})` : "controller watcher off");
   if (want) padWatch.start();
   else padWatch.stop();
 }
@@ -1070,12 +1099,25 @@ function openBanditOverStream(): void {
   toggleOverlay(bw ? nativeWindowId(bw) : 0);
 }
 
+/** The stream menu's In-game menu button: the in-game menu over the browser, Bandit left closed. */
+function openMenuOverStream(): void {
+  const bw = browser.window;
+  overlayStream = { title: "Xbox remote play", bandit: false };
+  if (overlayOpen && win?.isFocused()) {
+    win.webContents.send("gm:overlay", overlayState(true));
+    return;
+  }
+  toggleOverlay(bw ? nativeWindowId(bw) : 0);
+}
+
 function toggleOverlay(frontAtPress?: number): void {
   if (!win || win.isDestroyed()) return;
   if (overlayOpen && win.isFocused()) return closeOverlay(true);
   const mine = nativeWindowId(win);
   const front = frontAtPress ?? padWatch.windowAtCombo;
   if (!overlayOpen && front && front !== mine) overlayGameWindow = front;
+  // Opened over an Xbox stream (the shortcut, the Xbox button): going back shows the stream again.
+  if (!overlayOpen && !overlayStream && streamInFront(front)) overlayStream = { title: "Xbox remote play", bandit: false };
   overlayOpen = true;
   if (win.isMinimized()) win.restore();
   win.setAlwaysOnTop(true, "screen-saver");
@@ -4095,6 +4137,12 @@ void app.whenReady().then(async () => {
     onDownload: (item, wc, owner) => stardewMods.handleDownload(item, wc, owner) || truckMods.handleDownload(item, wc, owner),
     sendToDownloads,
     openBandit: () => openBanditOverStream(),
+    openMenu: () => openMenuOverStream(),
+    onStreaming: (on) => {
+      overlayLog(on ? "Xbox stream open in the browser" : "Xbox stream closed");
+      updatePadWatch();
+      updateScreenshotKey(lastPlayingNow.length > 0 || nowRunning.size > 0);
+    },
     openDownloads: () => {
       browser.close();
       if (!win || !origin()) return;

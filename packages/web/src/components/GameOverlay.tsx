@@ -148,8 +148,8 @@ export function GameOverlay() {
         <OverlayChat />
         {error && <p className="error">{error}</p>}
         <p className="muted small overlay-foot">
-          <PadGlyph button="b" /> back to the game · hold <PadGlyph button="view" />
-          <PadGlyph button="menu" /> in a game to open this menu
+          <PadGlyph button="b" /> {state!.stream && !game ? "back to the stream" : "back to the game"} · hold <PadGlyph button="view" />
+          <PadGlyph button="menu" /> {state!.stream && !game ? "on the stream for its menu, then In-game menu" : "in a game to open this menu"}
         </p>
       </div>
     </div>

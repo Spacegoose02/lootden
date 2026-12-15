@@ -41,7 +41,9 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class LootDenPad {
-  [StructLayout(LayoutKind.Sequential)] public struct State { public uint Packet; public ushort Buttons; public byte LT; public byte RT; public short LX; public short LY; public short RX; public short RY; }
+  // XInputGetStateEx (ordinal 100) fills a 20-byte state, 4 bytes more than XInputGetState: without
+  // Reserved those 4 bytes land on whatever sits next to it on the stack (the buttons collected so far).
+  [StructLayout(LayoutKind.Sequential)] public struct State { public uint Packet; public ushort Buttons; public byte LT; public byte RT; public short LX; public short LY; public short RX; public short RY; public uint Reserved; }
   [DllImport("xinput1_4.dll", EntryPoint = "#100")] static extern int GetEx(int i, out State s);
   [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")] static extern int Get(int i, out State s);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -138,6 +140,30 @@ export function parseHelperLine(line: string): [buttons: number | null, foregrou
   return [Number.isInteger(buttons) ? buttons : null, Number.isSafeInteger(fg) ? fg : null, p || null];
 }
 
+/**
+ * What the Windows helper wrote to stderr, as readable text. PowerShell sends its streams there as
+ * CLIXML ("#< CLIXML" and an <Objs> document) when stderr isn't a console: the progress records
+ * are noise, the error records say why it failed (an Add-Type compile error, a blocked script).
+ */
+export function helperErrorText(stderr: string): string {
+  if (!stderr.includes("#< CLIXML") && !stderr.includes("<Objs")) return stderr.trim();
+  const decode = (s: string) =>
+    s
+      .replace(/_x([0-9A-Fa-f]{4})_/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, "&");
+  const errors = [...stderr.matchAll(/<S S="(?:Error|Warning)">([\s\S]*?)<\/S>/g)].map((m) => decode(m[1]!));
+  return errors.join("").replace(/\s+/g, " ").trim();
+}
+
+/** Whether the controller watcher should run: while a game runs or an Xbox stream is open, unless the combo is off. */
+export function padWatchWanted(opts: { gamesRunning: boolean; streaming: boolean; combo: OverlayCombo }): boolean {
+  return (opts.gamesRunning || opts.streaming) && opts.combo !== "off";
+}
+
 /** Linux joystick events (struct js_event): button numbers on the xpad driver. */
 const JS_BUTTONS: Record<number, number> = { 6: BTN.back, 7: BTN.start, 8: BTN.guide };
 
@@ -199,23 +225,42 @@ export class PadWatcher {
     return !!this.child || this.files.length > 0;
   }
 
+  /** True between start() and stop(): the watcher is wanted, even while the helper restarts. */
+  get wanted(): boolean {
+    return !!this.timer;
+  }
+
+  /** Helper restarts in a row without it saying "ready" (it fails to start): stops trying after a few. */
+  private failures = 0;
+  private restartTimer: NodeJS.Timeout | null = null;
+
   start(): void {
-    if (this.running || this.combo() === "off") return;
+    if (this.combo() === "off") return;
+    // The combo has to be held a moment, so pressing Start then Back in a game doesn't open it.
+    // One timer only, also when start() comes again after the helper stopped.
+    if (!this.timer) {
+      this.timer = setInterval(() => this.check(), 50);
+      this.failures = 0;
+    }
+    if (this.running || this.restartTimer) return;
     if (process.platform === "win32") this.startWindows();
     else if (process.platform === "linux") void this.startLinux();
-    // The combo has to be held a moment, so pressing Start then Back in a game doesn't open it.
-    this.timer = setInterval(() => this.check(), 50);
   }
 
   stop(): void {
-    this.child?.kill();
+    const child = this.child;
     this.child = null;
+    child?.kill();
     for (const f of this.files) void f.close().catch(() => {});
     this.files = [];
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    this.restartTimer = null;
     this.buttons = 0;
     this.perPad.clear();
+    this.heldSince = 0;
+    this.fired = false;
   }
 
   private check(): void {
@@ -240,6 +285,9 @@ export class PadWatcher {
     const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     child.stdin?.on("error", () => {});
     this.child = child;
+    this.log("controller helper starting");
+    let ready = false;
+    let stderr = "";
     let buf = "";
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (d: string) => {
@@ -255,6 +303,10 @@ export class PadWatcher {
           continue;
         }
         if (line === "ready" || line.startsWith("focus ")) {
+          if (line === "ready") {
+            ready = true;
+            this.failures = 0;
+          }
           this.log(`controller helper: ${line}`);
           continue;
         }
@@ -264,10 +316,32 @@ export class PadWatcher {
         if (prog) this.foregroundProgram = prog;
       }
     });
-    child.stderr?.on("data", (d: Buffer) => this.log(`controller watcher: ${String(d).trim().slice(0, 200)}`));
-    child.on("exit", (code) => {
-      this.log(`controller helper stopped (${code})`);
-      if (this.child === child) this.child = null;
+    // PowerShell writes stderr as CLIXML in pieces: kept whole and read when the helper stops.
+    child.stderr?.on("data", (d: Buffer) => {
+      if (stderr.length < 64 * 1024) stderr += String(d);
+    });
+    child.on("error", (err) => {
+      this.log(`controller helper couldn't start: ${err.message}`);
+    });
+    child.on("close", (code) => {
+      const why = helperErrorText(stderr);
+      if (!ready) this.log(`controller helper failed to start (exit ${code})${why ? `: ${why.slice(0, 1500)}` : ""}`);
+      else this.log(`controller helper stopped (exit ${code})${why ? `: ${why.slice(0, 500)}` : ""}`);
+      if (this.child !== child) return; // stop() ended it, or a newer helper runs.
+      this.child = null;
+      this.buttons = 0;
+      // Still wanted: start it again, unless it keeps failing before it's ready.
+      if (!this.timer) return;
+      if (!ready) this.failures++;
+      if (this.failures >= 3) {
+        this.log("controller helper gave up after 3 failed starts; the combo won't work until the next game");
+        return;
+      }
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null;
+        if (this.timer && !this.child) this.startWindows();
+      }, 2000);
+      this.restartTimer.unref?.();
     });
   }
 

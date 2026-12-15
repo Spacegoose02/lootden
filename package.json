@@ -17,7 +17,7 @@
   "scripts": {
     "build": "tsc -b packages/shared packages/server packages/client && npm run build -w @lootden/web",
     "clean": "tsc -b --clean packages/shared packages/server packages/client",
-    "test": "npm run build && node --disable-warning=ExperimentalWarning --test \"packages/*/dist/test/**/*.test.js\"",
+    "test": "npm run build && tsc -p packages/desktop/tsconfig.test.json && node --disable-warning=ExperimentalWarning --test \"packages/*/dist/test/**/*.test.js\"",
     "dev:server": "npm run build && node --disable-warning=ExperimentalWarning packages/server/dist/src/index.js",
     "lootden": "node packages/client/dist/src/cli.js",
     "gm": "node packages/client/dist/src/cli.js",
