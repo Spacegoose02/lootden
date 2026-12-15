@@ -361,12 +361,14 @@ export interface RaccoonParts {
   eyes: number;
   mouth: number;
   accessory: number;
+  style?: number;
 }
 
 export type RaccoonPart = keyof RaccoonParts;
 
 /** Everything the builder offers, base parts first; `level` is when an extra one unlocks. */
 export const RACCOON_PARTS: Record<RaccoonPart, Array<{ name: string; level?: number }>> = {
+  style: [{ name: "Gamer Girl" }, { name: "Gamer Boy Builder" }],
   fur: [
     { name: "Classic" },
     { name: "Cocoa" },
@@ -375,7 +377,7 @@ export const RACCOON_PARTS: Record<RaccoonPart, Array<{ name: string; level?: nu
     { name: "Shadow" },
     { name: "Lavender" },
     { name: "Mint" },
-    { name: "Sandy" },
+    { name: "Sakura" },
     { name: "Frost", level: 3 },
     { name: "Golden", level: 5 },
     { name: "Cosmic", level: 8 },
@@ -386,28 +388,28 @@ export const RACCOON_PARTS: Record<RaccoonPart, Array<{ name: string; level?: nu
     { name: "Grape" },
     { name: "Forest" },
     { name: "Ember" },
-    { name: "Ocean" },
+    { name: "Blueprint" },
     { name: "Ruby" },
     { name: "Twilight" },
-    { name: "Lagoon" },
+    { name: "Cyber Mint" },
     { name: "Sunset", level: 2 },
     { name: "Laser grid", level: 4 },
     { name: "Nuclear", level: 6 },
     { name: "Holo gold", level: 10 },
   ],
-  eyes: [{ name: "Bright" }, { name: "Big" }, { name: "Happy" }, { name: "Wink" }, { name: "Sleepy" }, { name: "Curious" }],
-  mouth: [{ name: "Smile" }, { name: "Cat" }, { name: "Laugh" }, { name: "Smirk" }, { name: "Buck tooth" }],
+  eyes: [{ name: "Kawaii" }, { name: "Big" }, { name: "Happy" }, { name: "Wink" }, { name: "Nervous" }, { name: "Curious" }],
+  mouth: [{ name: "Wavy" }, { name: "Cat :3" }, { name: "Laugh" }, { name: "Smirk" }, { name: "Smile" }],
   accessory: [
     { name: "None" },
     { name: "None" },
-    { name: "Headphones" },
-    { name: "Gaming headset" },
-    { name: "Cap" },
+    { name: "Cat-Ear Headset" },
+    { name: "Gaming Headset + Mic" },
+    { name: "Builder Hard Hat" },
     { name: "Crown" },
-    { name: "Beanie" },
-    { name: "Bow" },
-    { name: "Glasses" },
-    { name: "Scarf" },
+    { name: "Builder Goggles" },
+    { name: "Pastel Bow" },
+    { name: "Heart Glasses" },
+    { name: "Backwards Cap" },
     { name: "Neon visor", level: 2 },
     { name: "Party hat", level: 3 },
     { name: "Wizard hat", level: 4 },
@@ -421,28 +423,37 @@ export const RACCOON_PARTS: Record<RaccoonPart, Array<{ name: string; level?: nu
 };
 
 /** How many of each part random raccoons pick from, so existing seeds keep their picture. */
-export const RANDOM_PART_COUNTS: Record<RaccoonPart, number> = { fur: 8, palette: 8, eyes: 6, mouth: 5, accessory: 10 };
+export const RANDOM_PART_COUNTS: Record<RaccoonPart, number> = { fur: 8, palette: 8, eyes: 6, mouth: 5, accessory: 10, style: 2 };
 
-const PART_ORDER: RaccoonPart[] = ["fur", "palette", "eyes", "mouth", "accessory"];
+const PART_ORDER: Array<Exclude<RaccoonPart, "style">> = ["fur", "palette", "eyes", "mouth", "accessory"];
 
-/** A built raccoon's avatar seed: "b-<fur>-<palette>-<eyes>-<mouth>-<accessory>". */
+/** A built raccoon's avatar seed: "b-<fur>-<palette>-<eyes>-<mouth>-<accessory>[-<style>]". */
 export function raccoonSeed(p: RaccoonParts): string {
-  return `b-${PART_ORDER.map((k) => p[k]).join("-")}`;
+  const base = `b-${PART_ORDER.map((k) => p[k]).join("-")}`;
+  return p.style === undefined ? base : `${base}-${p.style}`;
 }
 
 /** The parts of a built raccoon's seed, or null for a random one. */
 export function parseRaccoonSeed(seed: string): RaccoonParts | null {
-  const m = /^b-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)$/.exec(seed);
+  const m = /^b-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)(?:-(\d+))?$/.exec(seed);
   if (!m) return null;
-  const nums = m.slice(1).map(Number);
+  const nums = m.slice(1, 6).map(Number);
   const parts = Object.fromEntries(PART_ORDER.map((k, i) => [k, nums[i]!])) as unknown as RaccoonParts;
-  return PART_ORDER.every((k) => parts[k] < RACCOON_PARTS[k].length) ? parts : null;
+  if (!PART_ORDER.every((k) => parts[k] < RACCOON_PARTS[k].length)) return null;
+  if (m[6] !== undefined) {
+    const style = Number(m[6]);
+    if (style >= RACCOON_PARTS.style.length) return null;
+    parts.style = style;
+  }
+  return parts;
 }
 
 /** The first part of a built raccoon that needs a higher level than this, or null when all are unlocked. */
 export function lockedPart(p: RaccoonParts, level: number): { part: RaccoonPart; name: string; level: number } | null {
-  for (const k of PART_ORDER) {
-    const item = RACCOON_PARTS[k][p[k]]!;
+  const check: RaccoonPart[] = p.style === undefined ? PART_ORDER : [...PART_ORDER, "style"];
+  for (const k of check) {
+    const idx = p[k]!;
+    const item = RACCOON_PARTS[k][idx]!;
     if (item.level && item.level > level) return { part: k, name: item.name, level: item.level };
   }
   return null;

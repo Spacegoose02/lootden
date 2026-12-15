@@ -116,6 +116,7 @@ export function AchievementsGrid({ achievements }: { achievements: AchievementVi
 }
 
 const PART_LABELS: Array<[RaccoonPart, string]> = [
+  ["style", "Style"],
   ["accessory", "Gear"],
   ["fur", "Fur"],
   ["palette", "Background"],
@@ -125,12 +126,15 @@ const PART_LABELS: Array<[RaccoonPart, string]> = [
 
 /** Build-a-raccoon: pick each part; parts past the starter set unlock as the level goes up. */
 export function RaccoonBuilder({ current, level, onSave }: { current: string; level: number; onSave: (seed: string) => Promise<void> }) {
-  const [parts, setParts] = useState<RaccoonParts>(() => parseRaccoonSeed(current) ?? { fur: 0, palette: 0, eyes: 0, mouth: 0, accessory: 2 });
-  const [tab, setTab] = useState<RaccoonPart>("accessory");
+  const [parts, setParts] = useState<RaccoonParts>(() => {
+    const p = parseRaccoonSeed(current);
+    return p ? { style: 0, ...p } : { style: 0, fur: 0, palette: 0, eyes: 0, mouth: 0, accessory: 2 };
+  });
+  const [tab, setTab] = useState<RaccoonPart>("style");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const p = parseRaccoonSeed(current);
-    if (p) setParts(p);
+    if (p) setParts({ style: 0, ...p });
   }, [current]);
   const seed = raccoonSeed(parts);
   const locked = lockedPart(parts, level);
