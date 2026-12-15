@@ -225,7 +225,7 @@ function WantedLine({ w, busy, run }: { w: WishItem; busy: boolean; run: (fn: ()
         <small className="good">Downloading</small>
       ) : w.found ? (
         <span className="found" title={w.found.title}>
-          <small>
+          <small className="found-title">
             <strong>Found:</strong> {w.found.title}
           </small>
           <small className="muted">
