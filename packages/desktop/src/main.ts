@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, renameSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -74,6 +74,9 @@ import {
   restoreSaves,
   restoreStoreSaves,
   resolveLauncherLink,
+  planStoreUninstall,
+  REMOVE_PACKAGE_PS,
+  START_UNINSTALLER_PS,
   backupStoreSaves,
   findStoreSaves,
   uploadInstalledFolder,
@@ -833,6 +836,33 @@ async function rescanStoreGames(): Promise<LocalStoreGame[]> {
 
 async function storeGamesForPresence(): Promise<LocalStoreGame[]> {
   return localStoreGames(10 * 60_000).catch(() => [] as LocalStoreGame[]);
+}
+
+/** Runs a PowerShell script with values passed in the environment (never pasted into the script). */
+function powershell(script: string, env: Record<string, string>, timeout: number): Promise<void> {
+  return new Promise((resolve, reject) =>
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], { windowsHide: true, timeout, env: { ...process.env, ...env } }, (err) => (err ? reject(err) : resolve())),
+  );
+}
+
+/** Store uninstalls being watched, so asking twice doesn't start two watches. */
+const uninstallWatches = new Set<string>();
+
+/**
+ * After handing an uninstall to a launcher, looks at this PC's launchers every few seconds
+ * (for up to 20 minutes) until the game is gone; the rescan tells pages, which drop it.
+ */
+function watchStoreUninstall(addon: string, externalId: string): void {
+  const key = `${addon}:${externalId}`;
+  if (uninstallWatches.has(key)) return;
+  uninstallWatches.add(key);
+  const until = Date.now() + 20 * 60_000;
+  const tick = async () => {
+    const games = await rescanStoreGames().catch(() => null);
+    if ((games && !games.some((g) => g.addon === addon && g.externalId === externalId)) || Date.now() > until) return void uninstallWatches.delete(key);
+    setTimeout(() => void tick(), 5_000);
+  };
+  setTimeout(() => void tick(), 3_000);
 }
 
 /** Closes everything running from these folders (games from other launchers). */
@@ -3332,6 +3362,50 @@ function registerIpc(): void {
     const s = settings.get().storeScan;
     return { stores: STORE_SCANNERS.filter((x) => x.platforms.includes(process.platform)).map((x) => ({ id: x.addon, name: x.name, enabled: !s.disabled.includes(x.addon) })), folders: s.folders };
   };
+  /**
+   * Uninstalls a game another launcher installed on this PC. LootDen asks first, then hands the
+   * job to the launcher (Steam, Ubisoft Connect, Epic's library), Windows (Xbox app games) or the
+   * uninstaller the game registered with Windows, and rescans until the game is gone so pages
+   * drop it. The game is looked up on this PC by its store and id: the page never names a program.
+   */
+  ipcMain.handle("gm:uninstallStore", async (e, addon: unknown, externalId: unknown) => {
+    fromServer(e);
+    if (typeof addon !== "string" || typeof externalId !== "string") throw new Error("No such game");
+    const find = (l: LocalStoreGame[]) => l.find((g) => g.addon === addon && g.externalId === externalId);
+    const game = find(await storeGamesForPresence()) ?? find(await rescanStoreGames().catch(() => [] as LocalStoreGame[]));
+    if (!game) throw new Error("That game isn't installed on this PC any more");
+    if (playing.has(storePlayId(addon, externalId))) throw new Error("Close the game before uninstalling it");
+    const store = game.store ?? addon;
+    const plan = await planStoreUninstall(game);
+    if (!plan) throw new Error(`LootDen can't uninstall this one for you: uninstall it from ${store}`);
+    const { response } = await dialog.showMessageBox(win!, {
+      type: "warning",
+      buttons: ["Uninstall", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+      message: `Uninstall ${game.title}?`,
+      detail: `${plan.how}\n\nIt's installed in ${game.installDir}. Saves kept in the game's folder go with it.`,
+    });
+    if (response !== 0) return false;
+    if (plan.kind === "link") await shell.openExternal(plan.url);
+    else if (plan.kind === "program") await powershell(START_UNINSTALLER_PS, { LOOTDEN_EXE: plan.exe, LOOTDEN_ARGS: plan.args }, 60_000);
+    else {
+      const id = `uninstall:store:${addon}:${externalId}`;
+      activity.start(id, { kind: "uninstall", title: game.title, gameTitle: game.title, message: "Uninstalling", cancellable: false });
+      try {
+        await powershell(REMOVE_PACKAGE_PS, { LOOTDEN_DIR: game.installDir }, 60 * 60_000);
+      } catch (err) {
+        // No package in that folder (or Windows refused): Settings' Installed apps can still remove it.
+        if ((err as { code?: unknown }).code !== 3) console.warn("Removing the Xbox package failed:", (err as Error).message);
+        await shell.openExternal("ms-settings:appsfeatures");
+        return true;
+      } finally {
+        activity.end(id);
+      }
+    }
+    watchStoreUninstall(addon, externalId);
+    return true;
+  });
   ipcMain.handle("gm:storeScan", (e, patch?: { disabled?: unknown; folders?: unknown }) => {
     fromServer(e);
     if (patch) {

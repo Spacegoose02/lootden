@@ -412,6 +412,8 @@ export interface DesktopBridge {
   shareLocalScreenshot?(token: string, gameId?: string | null, title?: string | null): Promise<void>;
   openLocalScreenshot?(token: string): Promise<void>;
   launchStore?(url: string): Promise<void>;
+  /** Uninstalls a game another launcher installed on this PC, through that launcher or Windows; false when the person said no (newer apps only). */
+  uninstallStore?(addon: string, externalId: string): Promise<boolean>;
   /** Steam Workshop items in an installed game's mods folder, and adding or removing one (newer apps only). */
   workshopItems?(gameId: string): Promise<InstalledWorkshopItem[]>;
   installWorkshopItem?(gameId: string, itemId: string, title: string): Promise<InstalledWorkshopItem>;
