@@ -5050,6 +5050,7 @@ html[data-lootden-frame] .lightbox {
 .launch-options { margin-top: 0.75rem; }
 .launch-options > summary { cursor: pointer; padding: 0.25rem 0; }
 .launch-options h4 { margin: 1rem 0 0.4rem; font-size: 0.95rem; }
+.launch-program .grow { flex: 1 1 18rem; min-width: 10rem; }
 .recomp-settings { margin-top: 0.75rem; }
 .recomp-settings > summary { cursor: pointer; padding: 0.25rem 0; }
 .recomp-settings label { display: block; margin: 0.4rem 0; }

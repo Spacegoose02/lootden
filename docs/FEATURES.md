@@ -72,7 +72,10 @@ and screenshots; setup is in the README, [CONFIGURATION.md](CONFIGURATION.md) an
 - **Launch options** (desktop app, per PC): extra ways to start a game, such as SMAPI for Stardew
   Valley or a mod launcher that has to wait for GTA V to load first (start, wait so many seconds,
   start the next program), plus scripts and programs to run before a game starts and after it
-  closes, for one game or every game. Works for other stores' installed games too.
+  closes, for one game or every game. Works for other stores' installed games too. The program
+  ▶ Play starts can be changed there as well, with arguments: pick the right .exe when LootDen
+  guessed wrong (The Sims 4's `Game\Bin\TS4_x64.exe`, say), or start a store game's own .exe
+  instead of going through its launcher.
 - **Discord status, launch splash and pause**: show what you're playing on Discord, cover the screen
   with the game's art while it loads (handheld mode or always), and pause a running game with
   Ctrl+Shift+P or the Pause button. Each one is switched on or off under Profile, This computer.

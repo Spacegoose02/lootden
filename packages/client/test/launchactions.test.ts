@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cleanLaunchProfile, describeLaunchStep, emptyLaunchProfile, launchKey, splitArgs } from "@lootden/shared";
+import { cleanLaunchProfile, describeLaunchStep, emptyLaunchProfile, launchKey, programStep, splitArgs } from "@lootden/shared";
 import { commandFor, launchActionAndTrack, runLaunchSteps, stepTarget, type Spawner } from "../src/launchactions.js";
 
 /** A spawner that records calls; each process "runs" until the test says it closed. */
@@ -31,6 +31,16 @@ describe("launch options", () => {
     assert.equal(launchKey({ gameId: "abc" }), "lootden:abc");
     assert.equal(launchKey({ addon: "steam", externalId: "271590" }), "store:steam:271590");
     assert.equal(describeLaunchStep({ type: "wait", seconds: 30 }), "Wait 30 s");
+  });
+
+  it("keeps the program ▶ Play starts in place of the game's own", () => {
+    const p = cleanLaunchProfile({ actions: [], program: { path: " Game\\Bin\\TS4_x64.exe ", args: " -w " } });
+    assert.deepEqual(p.program, { path: "Game\\Bin\\TS4_x64.exe", args: "-w" });
+    assert.equal(emptyLaunchProfile(p), false);
+    assert.deepEqual(programStep(p.program!), { type: "run", path: "Game\\Bin\\TS4_x64.exe", args: "-w" });
+    assert.equal(cleanLaunchProfile({ actions: [], program: { path: "  " } }).program, undefined);
+    assert.equal(emptyLaunchProfile(cleanLaunchProfile({ actions: [], program: null })), true);
+    assert.throws(() => cleanLaunchProfile({ actions: [], program: { path: "", args: "-w" } }), /Pick the program/);
   });
 
   it("splits arguments with quotes", () => {

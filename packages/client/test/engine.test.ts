@@ -55,6 +55,12 @@ describe("finding the game executable", () => {
     assert.ok(seconds >= 1 && seconds <= 3, `ran ${seconds}s`);
   });
 
+  it("passes the arguments picked for the game", { skip: process.platform === "win32" }, async () => {
+    const dir = await fakeInstall("Args", { "run.sh": 'printf "%s|" "$@" > "$(dirname "$0")/got.txt"\n' });
+    await launchAndTrack(dir, "run.sh", "linux", undefined, { args: ["-w", "two words"], pollMs: 100 });
+    assert.equal(await readFile(path.join(dir, "got.txt"), "utf8"), "-w|two words|");
+  });
+
   it("keeps timing a game a launcher started and then left running", { skip: process.platform !== "linux" }, async () => {
     const dir = await fakeInstall("Launched", { "launcher.sh": 'sh "$(dirname "$0")/game.sh" &\n', "game.sh": "sleep 2\n" });
     const seconds = await launchAndTrack(dir, "launcher.sh", "linux", undefined, { pollMs: 200 });

@@ -52,6 +52,17 @@ export interface LaunchProfile {
   after: LaunchStep[];
   /** Skip the steps every game runs (set under This computer). */
   skipGlobal?: boolean;
+  /**
+   * The program ▶ Play starts in place of the game's own (another .exe in its folder, or the same
+   * one with arguments). For another store's game it replaces the store's launcher link.
+   */
+  program?: LaunchProgram | null;
+}
+
+/** A program ▶ Play starts, with its arguments. Relative paths are inside the game's folder. */
+export interface LaunchProgram {
+  path: string;
+  args?: string;
 }
 
 /** Steps every game on this PC runs before it starts and after it closes. */
@@ -123,12 +134,30 @@ export function cleanLaunchProfile(input: unknown): LaunchProfile {
     return { id, name, steps };
   });
   const def = typeof p.defaultAction === "string" && seen.has(p.defaultAction) ? p.defaultAction : null;
-  return { actions, defaultAction: def, before: cleanLaunchSteps(p.before), after: cleanLaunchSteps(p.after), ...(p.skipGlobal ? { skipGlobal: true } : {}) };
+  const program = cleanLaunchProgram(p.program);
+  return { actions, defaultAction: def, before: cleanLaunchSteps(p.before), after: cleanLaunchSteps(p.after), ...(p.skipGlobal ? { skipGlobal: true } : {}), ...(program ? { program } : {}) };
+}
+
+/** The program ▶ Play starts, checked; null when none is picked (the game's own way). */
+export function cleanLaunchProgram(input: unknown): LaunchProgram | null {
+  const r = (input ?? {}) as Record<string, unknown>;
+  const path = text(r.path, 1024);
+  const args = text(r.args, 2000);
+  if (!path) {
+    if (args) throw new Error("Pick the program ▶ Play starts, or clear its arguments");
+    return null;
+  }
+  return args ? { path, args } : { path };
+}
+
+/** The program ▶ Play starts as a launch step, for running it and for asking to allow it. */
+export function programStep(p: LaunchProgram): LaunchRunStep {
+  return { type: "run", path: p.path, ...(p.args ? { args: p.args } : {}) };
 }
 
 /** Nothing set: the profile can be dropped. */
 export function emptyLaunchProfile(p: LaunchProfile): boolean {
-  return !p.actions.length && !p.before.length && !p.after.length && !p.skipGlobal;
+  return !p.actions.length && !p.before.length && !p.after.length && !p.skipGlobal && !p.program;
 }
 
 /** Splits typed arguments into a list: spaces separate, "double quotes" group. */

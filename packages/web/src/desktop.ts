@@ -317,6 +317,8 @@ export interface LaunchOptionsState {
   dir: string | null;
   suspendKey: boolean;
   platform: string;
+  /** A LootDen game: the program ▶ Play starts when none is picked here (apps from 0.48). */
+  usual?: string | null;
 }
 
 /** An installed game as this PC knows it: its manifest, the server's details last time it had them, and its cached cover. */
