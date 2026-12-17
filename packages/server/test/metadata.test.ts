@@ -143,6 +143,8 @@ describe("metadata service", () => {
     assert.equal(game.title, "The Sims 4");
     assert.deepEqual(game.genres, ["Simulator"]);
     assert.equal(game.releaseYear, 2014);
+    assert.equal(game.releaseDate, "2014-09-02");
+    assert.equal(ctx.library.list({ search: "sims" }).find((g) => g.id === sims!.id)?.releaseDate, "2014-09-02");
     assert.equal(game.rating, 71);
     assert.equal(game.controllerSupport, "partial");
     assert.equal(game.kidSafe, false);

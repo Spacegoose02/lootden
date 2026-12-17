@@ -76,6 +76,11 @@ export interface GameSummary {
   coverUrl: string | null;
   genres: string[];
   releaseYear: number | null;
+  /**
+   * Full release date from metadata: "YYYY-MM-DD" when known, else "YYYY-MM" or "YYYY".
+   * Missing from older servers.
+   */
+  releaseDate?: string | null;
   /** 0-100 critic/user rating when known. */
   rating: number | null;
   controllerSupport: ControllerSupport | null;

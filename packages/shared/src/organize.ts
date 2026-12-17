@@ -166,6 +166,15 @@ export function matchesRules(g: GameSummary, r: SmartRules, ctx: RuleContext): b
   return true;
 }
 
+/**
+ * Sorts by the full release date, so games from the same year come in day order. The ISO date
+ * compares as text; a game known only by its year ("2020") goes before that year's dated
+ * games when sorting oldest first, after them when newest first. Unknown dates sort as oldest.
+ */
+export function releaseSortKey(g: Pick<GameSummary, "releaseDate" | "releaseYear">): string {
+  return g.releaseDate || (g.releaseYear ? String(g.releaseYear) : "");
+}
+
 /** The games a smart shelf shows, sorted and capped. Hidden games stay out unless asked for by tag. */
 export function smartShelfGames(games: GameSummary[], r: SmartRules, ctx: RuleContext): GameSummary[] {
   let out = games.filter((g) => g.kind === "game" && !ctx.marks(g.id).hidden && matchesRules(g, r, ctx));
@@ -177,7 +186,7 @@ export function smartShelfGames(games: GameSummary[], r: SmartRules, ctx: RuleCo
       out.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
       break;
     case "release":
-      out.sort((a, b) => (b.releaseYear ?? 0) - (a.releaseYear ?? 0));
+      out.sort((a, b) => releaseSortKey(b).localeCompare(releaseSortKey(a)));
       break;
     case "random": {
       // Same order all day, so the shelf doesn't jump around on every visit.

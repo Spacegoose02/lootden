@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, rename, rm, statfs } from "node:fs/promises";
 import path from "node:path";
-import { cleanTogether, compareVersion, contentHint, togetherFromMetadata, type TogetherTag, FULL_GAME_SIZE_RATIO, PC_PLATFORM, setupKindOf, type KindReason, PLATFORMS, type ControllerSupport, type GameDetail, type GameMetadata, type GameSummary, type LibraryStats, type PackageKind, type SetupOverride, type StoreVersion, versionLabel } from "@lootden/shared";
+import { cleanTogether, compareVersion, releaseSortKey, contentHint, togetherFromMetadata, type TogetherTag, FULL_GAME_SIZE_RATIO, PC_PLATFORM, setupKindOf, type KindReason, PLATFORMS, type ControllerSupport, type GameDetail, type GameMetadata, type GameSummary, type LibraryStats, type PackageKind, type SetupOverride, type StoreVersion, versionLabel } from "@lootden/shared";
 import { json, now, type Db } from "../db/database.js";
 import { kidSafeFromRatings } from "../metadata/ratings.js";
 import { cleanTitle, titleSimilarity } from "../metadata/titles.js";
@@ -429,6 +429,8 @@ export class Library {
       backgroundUrl: imageUrl(g.id, "background", row?.background_override ?? metadata?.screenshots[0] ?? (metadata?.steamAppId ? "steam" : null)),
       genres: metadata?.genres ?? [],
       releaseYear: metadata?.releaseDate ? Number(metadata.releaseDate.slice(0, 4)) : null,
+      // Only the ISO date part, so dates of any precision sort as text.
+      releaseDate: metadata?.releaseDate?.match(/^\d{4}(-\d{2}(-\d{2})?)?/)?.[0] ?? null,
       rating: metadata?.rating != null ? Math.round(metadata.rating) : null,
       controllerSupport: (row?.controller_override as ControllerSupport | null) ?? metadata?.controllerSupport ?? null,
       // Updates and DLC are as kid-safe as their game.
@@ -554,7 +556,7 @@ export class Library {
     const dir = query.order === "desc" ? -1 : 1;
     const by = query.sort ?? "title";
     const key = (s: GameSummary): string | number =>
-      by === "added" ? s.addedAt : by === "release" ? (s.releaseYear ?? 0) : by === "rating" ? (s.rating ?? -1) : by === "size" ? s.sizeBytes : s.title.toLowerCase();
+      by === "added" ? s.addedAt : by === "release" ? releaseSortKey(s) : by === "rating" ? (s.rating ?? -1) : by === "size" ? s.sizeBytes : s.title.toLowerCase();
     out.sort((a, b) => {
       const ka = key(a);
       const kb = key(b);
