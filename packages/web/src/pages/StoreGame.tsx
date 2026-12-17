@@ -33,6 +33,8 @@ export function StoreGame() {
   const [scanned, setScanned] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  /** Said after handing an uninstall to the game's launcher. */
+  const [note, setNote] = useState("");
   const launchOpts = useLaunchOptions(addon !== ROBLOX_ADDON ? `store:${addon}:${id}` : null);
 
   useEffect(() => {
@@ -47,6 +49,19 @@ export function StoreGame() {
       setScanned(true);
     }, () => {});
   }, [addon, id, localTitle]);
+  // A rescan of this PC's launchers (after an uninstall, say) updates whether it's installed here.
+  useEffect(
+    () =>
+      isRemotePlayGame(addon)
+        ? undefined
+        : desktop?.onProgress((p) => {
+            if (p.type !== "storeGames") return;
+            const found = p.games.find((g) => g.addon === addon && g.externalId === id) ?? null;
+            setLocal(found);
+            if (!found) setNote("");
+          }),
+    [addon, id],
+  );
 
   // Bandit, the AI helper, knows which game this is.
   const helperTitle = detail ? (detail.custom.title ?? detail.game?.title ?? local?.title ?? localTitle) : "";
@@ -105,6 +120,18 @@ export function StoreGame() {
               </button>
             )}
             {ready && local && <PlayWithButtons profile={launchOpts.state?.profile ?? null} onPlay={(a) => void launchStoreGame(game, local, false, a).catch((e) => setError(bridgeError(e)))} />}
+            {ready && local && !remote && !roblox && desktop?.uninstallStore && (
+              <button
+                className="ghost"
+                title={`Uninstalls it through ${game.store}`}
+                onClick={() => {
+                  setError("");
+                  desktop!.uninstallStore!(addon, id).then((started) => started && setNote(`Uninstalling through ${game.store}. It leaves this page's Installed badge once it's gone.`), (e) => setError(bridgeError(e)));
+                }}
+              >
+                Uninstall
+              </button>
+            )}
             {game.libraryGameId && (
               <Link className="button secondary" to={`/games/${game.libraryGameId}`}>
                 In LootDen
@@ -126,6 +153,7 @@ export function StoreGame() {
               </button>
             )}
           </div>
+          {note && <p className="muted small">{note}</p>}
           {roblox && <p className="muted small">Plays in the Roblox app{desktop ? "" : " (open LootDen's desktop app on a PC with Roblox installed)"}. It starts signed in to whichever Roblox account that PC uses.</p>}
         </div>
       </div>

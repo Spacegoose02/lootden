@@ -50,6 +50,7 @@ export { scanStoreGames, STORE_SCANNERS, type StoreScanner } from "./stores/inde
 export { StoreGamesCache } from "./stores/cache.js";
 export { steamLibraryCover } from "./stores/steam.js";
 export { LAUNCHER_SCHEME, resolveLauncherLink } from "./stores/launchers.js";
+export { planStoreUninstall, REMOVE_PACKAGE_PS, START_UNINSTALLER_PS, type StoreUninstall } from "./stores/uninstall.js";
 export { appNameFor, cleanAppName, cleanCustomApps, customAppCommand, findLaunchers, launcherIds, newCustomApp, probeThisPc, type AppCommand, type CustomApp, type FoundLauncher, type LauncherProbe } from "./apps.js";
 export { findLocalScreenshots, type LocalScreenshot } from "./localshots.js";
 export { applyTruckLoadOrder, enableTruckTextSaves, oldModsFolder, readTruckProfile, retireTruckModFiles, steamWorkshopSubscriptions, truckProfiles } from "./truckmodlist.js";

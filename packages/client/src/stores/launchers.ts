@@ -12,7 +12,7 @@ import { regQuery } from "./windows.js";
 
 const UNINSTALL = ["HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"];
 
-async function uninstallKeys(): Promise<Map<string, Record<string, string>>> {
+export async function uninstallKeys(): Promise<Map<string, Record<string, string>>> {
   const all = new Map<string, Record<string, string>>();
   for (const k of UNINSTALL) for (const [key, v] of await regQuery(k, true)) all.set(key, v);
   return all;

@@ -253,6 +253,11 @@ export function InstalledGames() {
       ) : (
         <span className="muted small">Start it from {g.store}</span>
       )}
+      {!isRemotePlayGame(g.addon) && desktop?.uninstallStore && (
+        <button className="small ghost" onClick={() => (setError(""), desktop!.uninstallStore!(l.addon, l.externalId).catch((e) => setError(bridgeError(e))))} title={`Uninstalls it through ${g.store}`}>
+          Uninstall
+        </button>
+      )}
       {g.libraryGameId && (
         <Link className="button small ghost" to={`/games/${g.libraryGameId}`} title="This game is on your LootDen server too">
           In LootDen

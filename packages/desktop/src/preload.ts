@@ -105,6 +105,7 @@ const bridge = {
   openStardewModFolder: () => ipcRenderer.invoke("gm:stardew:openFolder"),
   pickStardewFolder: (reset?: boolean) => ipcRenderer.invoke("gm:stardew:pickFolder", reset),
   launchStore: (url: string) => ipcRenderer.invoke("gm:launchStore", url),
+  uninstallStore: (addon: string, externalId: string) => ipcRenderer.invoke("gm:uninstallStore", addon, externalId),
   openBrowser: (url?: string) => ipcRenderer.invoke("gm:openBrowser", url),
   remotePlay: (opts?: { consoleId?: string | null; app?: string }) => ipcRenderer.invoke("gm:remotePlay", opts),
   xbox: {
