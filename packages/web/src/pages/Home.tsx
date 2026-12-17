@@ -149,9 +149,13 @@ export function Home() {
   // Continue playing leads them all, so the games someone is in the middle of are the first thing they see.
   // Store and Xbox console games join in by when they were last played, whether started from
   // LootDen (the server keeps that) or seen by the store's own sync.
-  const continued = take("continue")?.games ?? [];
+  // In the apps it's only the games this device can start right now: LootDen games installed here and
+  // store games its launchers have. Games played on another device wait in the library (or the other
+  // stores row) until they're installed here. A browser can't tell what's installed, so it keeps every device's.
+  const here = new Set(local?.map((l) => l.gameId));
+  const continued = (take("continue")?.games ?? []).filter((g) => !desktop || here.has(g.id));
   const playedAt = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
-  const storeContinue = storeGames.filter((g) => g.lastPlayedAt);
+  const storeContinue = storeGames.filter((g) => g.lastPlayedAt && (!desktop || (store.installed.has(storeKey(g)) && !isRemotePlayGame(g.addon))));
   const resumeItems = [
     ...continued.map((g) => ({ at: playedAt(g.lastPlayedAt), key: g.id, node: <GameCard key={g.id} game={g} /> })),
     ...storeContinue.map((g) => ({
@@ -258,14 +262,17 @@ export function Home() {
   }
   blocks.push(...sections.map((s) => row(s)));
 
-  const resume = data.resume && poster !== "off" && visible(data.resume) ? data.resume : null;
+  // The big Continue playing banner follows the row: in the apps, only a game installed here. Until the app
+  // has said what's installed neither banner shows, so the page doesn't swap one for the other.
+  const resume = data.resume && poster !== "off" && visible(data.resume) && (!desktop || here.has(data.resume.id)) ? data.resume : null;
+  const heroReady = !desktop || local !== null;
   return (
     <>
       <PlayTimeCard compact />
       <NowPlayingStrip />
       <NextGameNight />
-      {resume && <ResumeHero game={resume} installedHere={!!local?.some((l) => l.gameId === resume.id)} />}
-      {!resume && hero && poster !== "off" && (
+      {resume && <ResumeHero game={resume} installedHere={here.has(resume.id)} />}
+      {!resume && heroReady && hero && poster !== "off" && (
         <section className={`hero hero-${poster}`}>
           <div className={`hero-bg${hero.backgroundUrl ? " wide" : ""}`} style={hero.backgroundUrl || hero.coverUrl ? { backgroundImage: `url(${hero.backgroundUrl ?? hero.coverUrl})` } : undefined} />
           {/* Every featured game is laid out in the same spot and only the current one shows, so the
