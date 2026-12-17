@@ -99,6 +99,13 @@ describe("smart shelves", () => {
       out.map((x) => x.id),
       ["b", "c"],
     );
+    // Newest release first by full date, not just the year; year-only games after that year's dated ones.
+    const r = (id: string, releaseDate: string | null, releaseYear: number | null) => ({ ...(g(id, id, 50) as object), releaseDate, releaseYear }) as never;
+    const byRelease = smartShelfGames([r("jan", "2020-01-15", 2020), r("none", null, null), r("old", "2019-12-31", 2019), r("dec", "2020-12-01", 2020), r("year", null, 2020), r("mar", "2020-03", 2020)], { sort: "release" }, ctx);
+    assert.deepEqual(
+      byRelease.map((x) => x.id),
+      ["dec", "mar", "jan", "year", "old", "none"],
+    );
     assert.equal(duplicateKey({ title: "The Witcher® 3: Wild Hunt - Game of the Year Edition" }), duplicateKey({ title: "The Witcher 3: Wild Hunt" }));
     assert.equal(duplicateKey({ title: "Portal 2", libraryGameId: "x" }), "lib:x");
   });
