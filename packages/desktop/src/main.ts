@@ -161,6 +161,8 @@ import {
   effectiveVersion,
   emptyLaunchProfile,
   launchKey,
+  programStep,
+  splitArgs,
   PRESENCE_INTERVAL_SECONDS,
   storePlayId,
   isXboxConsoleId,
@@ -2042,9 +2044,19 @@ function registerIpc(): void {
     if (game.needsSetup && !game.installedDir) throw new Error(`${game.title} is still ${game.needsSetup === "disc" ? "a disc image" : "an installer"}. Use Run installer first.`);
     const home = game.installedDir ?? game.dir;
     const profile = launchProfile(launchKey({ gameId }));
-    const action = pickAction(profile, actionId);
+    let action = pickAction(profile, actionId);
     let exe = game.executable ?? null;
-    if (!action) {
+    let args: string[] = [];
+    // The program picked on the game's page, in place of the one LootDen found.
+    const program = action ? null : (profile?.program ?? null);
+    if (program && isLaunchUrl(stepTarget(program.path, home))) action = { id: "program", name: game.title, steps: [programStep(program)] };
+    else if (program) {
+      const target = stepTarget(program.path, home);
+      if (!existsSync(target)) throw new Error(`${target} isn't there any more. Pick the program again under Launch options.`);
+      exe = relTo(game.dir, target);
+      args = splitArgs(program.args ?? "");
+      if (ARM_LINUX && /\.exe$/i.test(exe) && !onPath("wine")) throw new Error(ARM_WINDOWS_GAMES);
+    } else if (!action) {
       exe ??= await findExecutable(home, game.title).then((x) => x && relTo(game.dir, path.join(home, x)));
       if (!exe) {
         const r = await dialog.showOpenDialog(win!, { title: `Which file starts ${game.title}?`, defaultPath: home, properties: ["openFile"] });
@@ -2082,10 +2094,10 @@ function registerIpc(): void {
     markRunning(gameId, game.title, "lootden", stop);
     runningDirs.set(gameId, runFolders(home, [game.dir], action));
     updateSuspendKey();
-    send({ gameId, type: "playing", action: action?.name });
+    send({ gameId, type: "playing", action: action?.id === "program" ? undefined : action?.name });
     const session = action
       ? launchActionAndTrack(action, { gameDir: home, watchDirs: [game.dir], signal: stop.signal, onStep: (step) => step.type === "wait" && send({ gameId, type: "prepare", message: `Waiting ${step.seconds} s…` }) })
-      : launchAndTrack(game.dir, exe!, process.platform, stop.signal, { watchDirs: [home], runner: linuxRunner(gameId) });
+      : launchAndTrack(game.dir, exe!, process.platform, stop.signal, { watchDirs: [home], runner: linuxRunner(gameId), args });
     void session.then(
       async (total) => {
         unwatch();
@@ -2128,7 +2140,9 @@ function registerIpc(): void {
     const viaLauncher = await resolveLauncherLink(url, async () => local);
     const quote = (a: string) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, "")}"` : a);
     const storeStep: LaunchStep = viaLauncher ? { type: "run", path: viaLauncher.cmd, args: viaLauncher.args.map(quote).join(" ") } : { type: "run", path: url };
-    const action = pickAction(profile, actionId) ?? { id: "store", name: local.title, steps: [storeStep] };
+    // A program picked on the game's page replaces the store's link (the game's own .exe, say).
+    const ownStep = profile?.program ? programStep(profile.program) : storeStep;
+    const action = pickAction(profile, actionId) ?? { id: "store", name: local.title, steps: [ownStep] };
     await checkPlayTime(url);
     const live = await clientOrOffline();
     const today = await todaysAllowance(live);
@@ -2253,7 +2267,11 @@ function registerIpc(): void {
     if (typeof key !== "string") throw new Error("Pick a game");
     const dir = await launchHome(key).catch(() => null);
     const s = settings.get();
-    return { profile: launchProfile(key), global: globalScripts(), dir, suspendKey: !!s.suspendKey, platform: process.platform };
+    // A LootDen game: the program ▶ Play starts when none is picked (found, or picked when it was set up).
+    const id = /^lootden:(.+)$/.exec(key)?.[1];
+    const g = id && dir ? await findInstalled(id).catch(() => null) : null;
+    const usual = g?.executable ? path.resolve(g.dir, g.executable) : null;
+    return { profile: launchProfile(key), global: globalScripts(), dir, suspendKey: !!s.suspendKey, platform: process.platform, usual };
   });
 
   ipcMain.handle("gm:setLaunchOptions", async (e, key: string, input: unknown, title?: string) => {
@@ -2263,7 +2281,7 @@ function registerIpc(): void {
     if (input === null) delete all[key];
     else {
       const p = cleanLaunchProfile(input);
-      await allowPrograms(typeof title === "string" && title ? title.slice(0, 100) : "this game", [...p.before, ...p.after, ...p.actions.flatMap((a) => a.steps)]);
+      await allowPrograms(typeof title === "string" && title ? title.slice(0, 100) : "this game", [...p.before, ...p.after, ...p.actions.flatMap((a) => a.steps), ...(p.program ? [programStep(p.program)] : [])]);
       if (emptyLaunchProfile(p)) delete all[key];
       else all[key] = p;
     }

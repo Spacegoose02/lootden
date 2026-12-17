@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { describeLaunchStep, MAX_LAUNCH_STEPS, MAX_LAUNCH_WAIT, type GlobalLaunchScripts, type LaunchAction, type LaunchProfile, type LaunchStep } from "@lootden/shared";
+import { describeLaunchStep, MAX_LAUNCH_STEPS, MAX_LAUNCH_WAIT, type GlobalLaunchScripts, type LaunchAction, type LaunchProfile, type LaunchProgram, type LaunchStep } from "@lootden/shared";
 import { bridgeError, desktop, type LaunchOptionsState } from "../desktop";
 
 /** A game's launch options on this PC, and saving them. Null until loaded, or in a browser. */
@@ -16,6 +16,8 @@ export function useLaunchOptions(key: string | null) {
   }, [key]);
   return { state, reload };
 }
+
+const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 const blankProfile = (): LaunchProfile => ({ actions: [], defaultAction: null, before: [], after: [] });
 
@@ -130,6 +132,15 @@ export function LaunchOptionsPanel({ launchKey, title, state, onSaved }: { launc
   const bridge = desktop;
   if (!bridge?.setLaunchOptions) return null;
 
+  const store = launchKey.startsWith("store:");
+  const setProgram = (patch: Partial<LaunchProgram>) => {
+    const next = { path: "", ...draft.program, ...patch };
+    setDraft({ ...draft, program: next.path || next.args ? next : null });
+  };
+  const pickProgram = async () => {
+    const p = await bridge.pickProgram?.(launchKey);
+    if (p) setProgram({ path: p });
+  };
   const setAction = (i: number, patch: Partial<LaunchAction>) => setDraft({ ...draft, actions: draft.actions.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
   const save = async () => {
     setError("");
@@ -148,11 +159,39 @@ export function LaunchOptionsPanel({ launchKey, title, state, onSaved }: { launc
     <details className="panel launch-options">
       <summary>
         <strong>Launch options on this PC</strong>
-        <span className="muted small"> {draft.actions.length ? `${draft.actions.length} way${draft.actions.length === 1 ? "" : "s"} to start` : "mod loaders, waits and scripts"}</span>
+        <span className="muted small">
+          {" "}
+          {[draft.program?.path ? `starts ${fileName(draft.program.path)}` : "", draft.actions.length ? `${draft.actions.length} way${draft.actions.length === 1 ? "" : "s"} to start` : ""].filter(Boolean).join(", ") || "which program starts, mod loaders, waits and scripts"}
+        </span>
       </summary>
       <p className="muted small">
         Start the game a different way, like with SMAPI or a mod launcher that needs the game to load first. Relative paths are inside <code>{state.dir ?? "the game's folder"}</code>. These stay on this PC.
       </p>
+
+      <h4>Program ▶ Play starts</h4>
+      <p className="muted small">
+        {draft.program?.path
+          ? `▶ Play starts this in place of ${store ? "the store's launcher" : "the program LootDen picked"}.`
+          : store
+            ? "Now ▶ Play opens the game through its store. Pick a program to start the game's own .exe instead."
+            : state.usual
+              ? `Now ▶ Play starts ${state.usual}. Pick another program if that's the wrong one.`
+              : "LootDen guesses which program starts the game. Pick one if it guesses wrong."}
+      </p>
+      <div className="inline wrap launch-program">
+        <input className="grow" value={draft.program?.path ?? ""} placeholder={store ? "The store's launcher" : (state.usual ?? "The one LootDen finds")} aria-label="Program ▶ Play starts" onChange={(e) => setProgram({ path: e.target.value })} />
+        {bridge.pickProgram && (
+          <button type="button" className="small" onClick={() => void pickProgram()}>
+            Browse…
+          </button>
+        )}
+        <input value={draft.program?.args ?? ""} placeholder="Arguments" aria-label="Arguments for the program" onChange={(e) => setProgram({ args: e.target.value })} />
+        {draft.program && (
+          <button type="button" className="ghost small" onClick={() => setDraft({ ...draft, program: null })}>
+            {store ? "Use the store's launcher" : "Use LootDen's pick"}
+          </button>
+        )}
+      </div>
 
       <h4>Ways to start it</h4>
       {draft.actions.map((a, i) => (

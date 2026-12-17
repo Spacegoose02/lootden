@@ -111,6 +111,8 @@ export interface LaunchOptions {
   list?: () => Promise<RunningProcess[]>;
   /** Closes processes by id (tests). */
   kill?: (pid: number) => void;
+  /** Arguments for the game, after the program (picked on the game's page). */
+  args?: string[];
   /** Linux: how a Windows .exe starts (Proton with the game's prefix, or Wine); plain `wine` when missing. */
   runner?: (exe: string) => { cmd: string; args: string[]; env: Record<string, string> };
 }
@@ -136,6 +138,7 @@ export function launchAndTrack(dir: string, rel: string, platform: NodeJS.Platfo
     cmd = "sh";
     args = [full];
   }
+  args = [...args, ...(opts.args ?? [])];
   const watchDirs = [...new Set([dir, path.dirname(full), ...(opts.watchDirs ?? [])])];
   const list = opts.list ?? (() => listProcesses(platform));
   const killPid =
