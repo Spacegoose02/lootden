@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 // The built-in browser's toolbar and start page (setup/browser.html). Pages opened in the
-// browser get no preload at all.
+// browser only get the ad blocker's (adblock-preload.ts).
 const call =
   (name: string) =>
   (...args: unknown[]) =>
@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld("lootdenBrowser", {
   resetBookmarks: call("resetBookmarks"),
   toggleBookmark: call("toggleBookmark"),
   search: call("search"),
+  adblock: call("adblock"),
+  adblockSite: call("adblockSite"),
   launch: call("launch"),
   close: call("close"),
   fullscreen: call("fullscreen"),

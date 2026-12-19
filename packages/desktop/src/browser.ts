@@ -20,12 +20,15 @@ import { STREAM_OVERLAY_WORLD, streamAsksScript, streamMenuFromPadScript, stream
 import { videoKickScript, videoWatchScript } from "./video-watch.js";
 import { downloadLinkKind, downloadLinkTitle, isStreamFit, isXboxPlayUrl, isXboxRemoteStreamUrl, isXboxStreamUrl, nextStreamFit, streamFitCss, type DownloadLinkKind, type StreamFit } from "@lootden/shared";
 import type { SettingsStore } from "./settings.js";
+import type { AdBlock } from "./adblock.js";
+import { adSite, cleanPausedSites, isPaused } from "./adblock-rules.js";
 
 /**
  * The built-in web browser: a window of its own over LootDen (which hides while it's open), so
  * on a handheld or in the Xbox full screen experience there's no need to reach for Edge. The
  * toolbar and start page are a local page (setup/browser.html); each tab is a WebContentsView
- * in a session of its own, sandboxed, with no preload and nothing shared with LootDen's pages.
+ * in a session of its own, sandboxed, with nothing shared with LootDen's pages. The only script
+ * LootDen puts in them is the ad blocker's (adblock.ts), which hides ad boxes.
  */
 
 /** Sites keep their sign-ins (YouTube, Discord ...) between visits, apart from the server's session. */
@@ -46,6 +49,8 @@ interface Tab {
   pointer: { x: number; y: number };
   /** The fit mode style put on an Xbox stream page, so it can be taken off again. */
   fitCss?: { key: string; fit: StreamFit };
+  /** Ads and trackers the blocker stopped on this page. */
+  ads: number;
 }
 
 export interface BrowserDeps {
@@ -76,6 +81,8 @@ export interface BrowserDeps {
   openMenu?: () => void;
   /** An Xbox stream opened in a tab (true), or the last one closed (false). */
   onStreaming?: (streaming: boolean) => void;
+  /** The ad and tracker blocker; without it the browser blocks nothing. */
+  adblock?: AdBlock;
 }
 
 /** A link the page offered (a magnet, a .torrent, a link picked with right click) waiting for a yes in the toolbar. */
@@ -135,6 +142,8 @@ export class WebBrowser {
   /** Sites allowed the camera or microphone this session. */
   private mediaAllowed = new Set<string>();
   private configured = new Set<string>();
+  /** A toolbar update waiting, so a page's burst of blocked ads redraws it once. */
+  private pushSoon: ReturnType<typeof setTimeout> | undefined;
   /** The signed-in person's browser rules; null lets everything through (an older server). */
   private policy: BrowserPolicy | null = null;
   /** A link waiting to be sent to LootDen's downloads, and the links sent so far this time the browser is open. */
@@ -224,6 +233,7 @@ export class WebBrowser {
     if (this.isOpen) return;
     this.policy = policy;
     this.configureSession(this.partition);
+    void this.deps.adblock?.load().then(() => this.push());
     const main = this.deps.mainWindow();
     const fullscreen = !!main?.isFullScreen() || this.deps.handheld();
     const bounds = main && !main.isDestroyed() ? main.getBounds() : undefined;
@@ -351,7 +361,7 @@ export class WebBrowser {
   }
 
   newTab(url = ""): void {
-    const tab: Tab = { id: this.nextId++, view: null, title: "New tab", url: "", favicon: "", pointer: { x: 200, y: 200 } };
+    const tab: Tab = { id: this.nextId++, view: null, title: "New tab", url: "", favicon: "", pointer: { x: 200, y: 200 }, ads: 0 };
     this.tabs.push(tab);
     this.select(tab.id);
     if (url) this.load(tab, url);
@@ -461,6 +471,9 @@ export class WebBrowser {
     wc.on("did-navigate-in-page", fit);
     wc.on("dom-ready", fit);
     wc.on("did-start-loading", () => this.push());
+    wc.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) tab.ads = 0;
+    });
     wc.on("did-stop-loading", update);
     wc.on("page-favicon-updated", (_e, icons) => {
       tab.favicon = icons.find((i) => /^https:\/\//.test(i)) ?? "";
@@ -736,6 +749,14 @@ export class WebBrowser {
       search: this.kids ? "kiddle" : (this.settings().browserSearch ?? "google"),
       engines: this.kids ? [{ id: "kiddle", name: "Kiddle" }] : Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.name })),
       kids: this.kids,
+      adblock: {
+        available: !!this.deps.adblock,
+        on: this.adblockOn,
+        ready: !!this.deps.adblock?.ready,
+        site: this.tab?.view && !this.tab.blocked ? adSite(this.tab.url) : "",
+        paused: !!this.tab?.view && isPaused(this.tab.url, this.pausedSites()),
+        count: this.tab?.ads ?? 0,
+      },
       theme: this.settings().offlineTheme ?? null,
       downloads: { available: this.canSend, offer: this.offered, sent: this.sent, page: !!this.tab?.view && !this.tab.blocked && /^https?:/i.test(this.tab.url) },
       stream: { xbox: !!this.tab?.view && isXboxPlayUrl(this.tab.url), remote: !!this.tab?.view && isXboxRemoteStreamUrl(this.tab.url), fit: this.fit, bandit: !!this.deps.openBandit },
@@ -789,6 +810,61 @@ export class WebBrowser {
     wc.sendInputEvent({ type: "keyUp", keyCode: key });
   }
 
+  // ---- The ad blocker -----------------------------------------------------------------
+
+  /** Whether the ad blocker is switched on: always in kid-safe browsing, otherwise unless switched off. */
+  private get adblockOn(): boolean {
+    return !!this.deps.adblock && (this.kids || this.settings().browserAdblock !== false);
+  }
+
+  private pausedSites(): string[] {
+    return this.kids ? [] : cleanPausedSites(this.settings().browserAdblockPaused);
+  }
+
+  /** The tab a page belongs to, when the blocker works on it (switched on, not paused on its site). */
+  private adTab(webContentsId: number | undefined): Tab | undefined {
+    if (!this.adblockOn || webContentsId === undefined) return undefined;
+    const tab = this.tabs.find((t) => t.view?.webContents.id === webContentsId);
+    if (!tab?.view || isPaused(tab.view.webContents.getURL() || tab.url, this.pausedSites())) return undefined;
+    return tab;
+  }
+
+  /** For the ad blocker's page script: whether to hide ads in this page. */
+  adblockActive(wc: WebContents): boolean {
+    return !!this.adTab(wc.id);
+  }
+
+  /** Stops an ad or tracker request, counting it on its tab; null lets it load. */
+  private blockAd(details: Electron.OnBeforeRequestListenerDetails): { cancel: true } | { redirectURL: string } | null {
+    const tab = this.adTab(details.webContentsId);
+    if (!tab) return null;
+    const verdict = this.deps.adblock!.request(details, tab.url);
+    if (verdict) {
+      tab.ads++;
+      if (tab === this.tab) this.pushLater();
+    }
+    return verdict;
+  }
+
+  private pushLater(): void {
+    this.pushSoon ??= setTimeout(() => {
+      this.pushSoon = undefined;
+      this.push();
+    }, 400);
+  }
+
+  /** Pauses the blocker on the open tab's site, or blocks there again, and reloads the page to match. */
+  private toggleAdSite(): void {
+    const tab = this.tab;
+    const site = tab?.view && !tab.blocked ? adSite(tab.url) : "";
+    if (this.kids || !site || !tab?.view) return;
+    const paused = this.pausedSites();
+    const next = isPaused(tab.url, paused) ? paused.filter((p) => !(site === p || site.endsWith(`.${p}`))) : [...paused, site];
+    this.deps.settings().update({ browserAdblockPaused: cleanPausedSites(next) });
+    tab.view.webContents.reload();
+    this.push();
+  }
+
   // ---- Session and IPC ----------------------------------------------------------------
 
   private configureSession(partition: string): void {
@@ -797,20 +873,33 @@ export class WebBrowser {
     const ses: Session = session.fromPartition(partition);
     // The browser rules, for every page and frame, redirects included: blocked sites don't load,
     // and kid-safe browsing gets the search engines' safe search.
+    // Electron takes one hook per session, so the ad blocker's matching is in here too.
     ses.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] }, (details, callback) => {
       const frame = details.resourceType === "mainFrame" || details.resourceType === "subFrame";
-      if (!frame || !this.policy) return callback({});
-      // Frames inside a page (videos, games) only answer to the blocked list; whole pages to all the rules.
-      const allowed = siteAllowed(details.url, details.resourceType === "subFrame" ? { ...this.policy, mode: "open" } : this.policy);
-      if (!allowed) {
-        callback({ cancel: true });
-        const tab = details.resourceType === "mainFrame" ? this.tabs.find((t) => t.view?.webContents.id === details.webContentsId) : undefined;
-        if (tab) setImmediate(() => this.showBlocked(tab, details.url));
-        return;
+      if (!frame) return callback(this.blockAd(details) ?? {});
+      if (this.policy) {
+        // Frames inside a page (videos, games) only answer to the blocked list; whole pages to all the rules.
+        const allowed = siteAllowed(details.url, details.resourceType === "subFrame" ? { ...this.policy, mode: "open" } : this.policy);
+        if (!allowed) {
+          callback({ cancel: true });
+          const tab = details.resourceType === "mainFrame" ? this.tabs.find((t) => t.view?.webContents.id === details.webContentsId) : undefined;
+          if (tab) setImmediate(() => this.showBlocked(tab, details.url));
+          return;
+        }
+        const safe = this.kids ? safeSearchUrl(details.url) : null;
+        if (safe) return callback({ redirectURL: safe });
       }
-      const safe = this.kids ? safeSearchUrl(details.url) : null;
-      callback(safe ? { redirectURL: safe } : {});
+      // Ad frames inside a page; whole pages always load.
+      callback((details.resourceType === "subFrame" && this.blockAd(details)) || {});
     });
+    // The filters' rules that stop a page's own scripts from fetching ads (a few sites need them).
+    ses.webRequest.onHeadersReceived({ urls: ["http://*/*", "https://*/*"] }, (details, callback) => {
+      const frame = details.resourceType === "mainFrame" || details.resourceType === "subFrame";
+      const tab = frame ? this.adTab(details.webContentsId) : undefined;
+      const headers = tab ? this.deps.adblock?.headers(details) : null;
+      callback(headers ? { responseHeaders: headers } : {});
+    });
+    this.deps.adblock?.attach(ses);
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (SITE_PERMISSIONS.has(permission)) return callback(true);
       if (permission !== "media" || !this.win) return callback(false);
@@ -895,6 +984,15 @@ export class WebBrowser {
       if (typeof engine === "string" && engine in SEARCH_ENGINES) this.deps.settings().update({ browserSearch: engine as SearchEngine });
       this.push();
     });
+    on("adblock", (enabled: unknown) => {
+      if (this.kids || typeof enabled !== "boolean") return;
+      this.deps.settings().update({ browserAdblock: enabled });
+      if (enabled) void this.deps.adblock?.load().then(() => this.push());
+      // Hidden ad boxes stay hidden until the page loads again.
+      this.tab?.view?.webContents.reload();
+      this.push();
+    });
+    on("adblockSite", () => this.toggleAdSite());
     on("launch", async (id: unknown) => {
       if (this.kids) return;
       const l = launcherShortcuts(process.platform).find((x) => x.id === id);

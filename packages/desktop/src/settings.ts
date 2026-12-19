@@ -45,6 +45,9 @@ export interface DesktopSettings {
   /** The built-in browser's start page sites. Missing means the defaults. */
   browserBookmarks?: Bookmark[];
   browserSearch?: SearchEngine;
+  /** The browser's ad and tracker blocker (on unless switched off), and the sites it's paused on. Kid-safe browsing always blocks. */
+  browserAdblock?: boolean;
+  browserAdblockPaused?: string[];
   /** The browser rules the server last gave for the person signed in here, for when it can't be reached. */
   browserPolicy?: BrowserPolicy;
   /** How Xbox streams (remote play, cloud gaming) fill the screen: "fit", "zoom" or "stretch". */

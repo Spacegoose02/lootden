@@ -187,6 +187,7 @@ import { cleanDiscordId, DiscordPresence, showSplash } from "./playextras.js";
 import { isExternalLink, isFile, onOrigin, permissionAllowed } from "./links.js";
 import { SettingsStore, type DesktopSettings } from "./settings.js";
 import { WebBrowser } from "./browser.js";
+import { AdBlock } from "./adblock.js";
 import { XboxRemote } from "./xbox.js";
 import { PadWatcher, padWatchWanted } from "./padwatch.js";
 import { TruckMods } from "./truckmods.js";
@@ -4225,6 +4226,11 @@ void app.whenReady().then(async () => {
     blockedPage: path.join(__dirname, "..", "setup", "blocked.html"),
     policy: browserPolicy,
     preload: path.join(__dirname, "browser-preload.cjs"),
+    adblock: new AdBlock({
+      cacheFile: path.join(app.getPath("userData"), "adblock", "filters.bin"),
+      preload: path.join(__dirname, "adblock-preload.cjs"),
+      active: (wc) => browser.adblockActive(wc),
+    }),
     icon: path.join(__dirname, "..", "build", "icon.png"),
     onDownload: (item, wc, owner) => stardewMods.handleDownload(item, wc, owner) || truckMods.handleDownload(item, wc, owner),
     sendToDownloads,
