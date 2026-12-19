@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { GameListing } from "@lootden/shared";
+import { FallbackImage } from "./FallbackImage";
 
 /** The in-app page for a game that isn't in the library. */
 export const discoverPath = (l: Pick<GameListing, "provider" | "providerId">) => `/discover/${l.provider}/${l.providerId}`;
@@ -9,11 +10,10 @@ export const listingDate = (l: GameListing) =>
 
 /** A game from IGDB/RAWG/Steam that may or may not be in the library. */
 export function ListingCard({ item, action }: { item: GameListing; action?: React.ReactNode }) {
-  const image = item.imageUrl ?? item.coverUrl;
   const body = (
     <>
       <span className="listing-image">
-        {image ? <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="listing-blank">{item.name.slice(0, 1)}</span>}
+        <FallbackImage sources={[item.imageUrl, item.coverUrl]} fallback={<span className="listing-blank">{item.name.slice(0, 1)}</span>} />
         {item.libraryId && <span className="tag in-library">In library</span>}
       </span>
       <span className="listing-body">

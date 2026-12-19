@@ -120,7 +120,7 @@ export function discoverRoutes(app: FastifyInstance, ctx: AppContext) {
       releaseDate: null,
       dateText: c.year ? String(c.year) : null,
       coverUrl: c.coverUrl,
-      imageUrl: null,
+      imageUrl: c.imageUrl ?? null,
       platforms: [],
       genres: [],
       url: c.provider === "steam" ? `https://store.steampowered.com/app/${c.providerId}/` : null,

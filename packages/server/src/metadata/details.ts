@@ -1,7 +1,7 @@
 import type { AgeRating, GameInfo } from "@lootden/shared";
 import { igdbImage } from "./igdb.js";
 import type { MetadataService } from "./service.js";
-import { steamCover, steamHeader } from "./steam.js";
+import { steamArtBeside, steamCover, steamHeader } from "./steam.js";
 
 interface IgdbFull {
   id: number;
@@ -129,8 +129,8 @@ export async function gameInfo(metadata: MetadataService, provider: string, id: 
       name: d.name,
       releaseDate: date,
       dateText: date ? null : d.release_date?.date || "Coming soon",
-      coverUrl: steamCover(id),
-      imageUrl: d.screenshots?.[0]?.path_full ?? steamHeader(id),
+      coverUrl: steamArtBeside(d.header_image, "library_600x900.jpg") ?? steamCover(id),
+      imageUrl: d.screenshots?.[0]?.path_full ?? d.header_image ?? steamHeader(id),
       platforms: ["PC"],
       genres: (d.genres ?? []).map((g) => g.description),
       url: `https://store.steampowered.com/app/${id}/`,
