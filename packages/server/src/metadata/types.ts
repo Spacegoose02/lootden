@@ -6,6 +6,8 @@ export interface Candidate {
   name: string;
   year: number | null;
   coverUrl: string | null;
+  /** Wide art for cards, when the source hands out a known-good URL for it. */
+  imageUrl?: string | null;
   /** Found by the ROM's checksum rather than its name, so it is trusted whatever the title says. */
   exact?: boolean;
 }

@@ -5,6 +5,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { FindDownloads } from "../components/FindDownloads";
 import { GameMedia } from "../components/GameMedia";
+import { FallbackImage } from "../components/FallbackImage";
 import { listingDate } from "../components/Listing";
 import { RequestButton } from "./Requests";
 import { scrollBehavior } from "../motion";
@@ -35,11 +36,12 @@ export function DiscoverGame() {
     <article className="detail discover-game">
       {bg && <div className="detail-bg wide" style={{ backgroundImage: `url(${bg})` }} />}
       <div className="detail-head">
-        {game.coverUrl ? (
-          <img className="cover cover-hero cover-natural" src={game.coverUrl} alt="" />
-        ) : (
-          <div className="cover cover-hero cover-placeholder">{game.name}</div>
-        )}
+        <FallbackImage
+          sources={[game.coverUrl]}
+          className="cover cover-hero cover-natural"
+          lazy={false}
+          fallback={<div className="cover cover-hero cover-placeholder">{game.name}</div>}
+        />
         <div className="detail-info">
           <h1>{game.name}</h1>
           <p className="muted">{[date, game.genres.join(", ")].filter(Boolean).join(" · ")}</p>

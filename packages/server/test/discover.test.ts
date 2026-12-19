@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { after, before, describe, it } from "node:test";
 import { parseSteamSearch, steamDate, titleKey } from "../src/metadata/calendar.js";
+import { steamArtBeside, SteamProvider } from "../src/metadata/steam.js";
 import { parseYouTubeFeed } from "../src/news/videos.js";
 import { makeApp, makeLibrary } from "./helpers.js";
 
@@ -35,6 +36,34 @@ describe("release calendar and discover", () => {
     assert.equal(steamDate("3 Feb, 2027"), "2027-02-03");
     assert.equal(steamDate("Q1 2027"), null);
     assert.equal(titleKey("The Witcher® 3: Wild Hunt"), titleKey("witcher 3 wild hunt"));
+  });
+
+  it("finds Steam art in the app's real folder, hashed for newer apps", () => {
+    const html =
+      '<a href="https://store.steampowered.com/app/3000/New_Game/"><div class="search_capsule"><img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3000/0a1b2c3d/capsule_sm_120.jpg?t=17&amp;x=1" srcset="x"></div>' +
+      '<span class="title">New Game</span><div class="search_released responsive_secondrow">Dec 1, 2026</div></a>';
+    const [row] = parseSteamSearch(html);
+    assert.equal(row!.image, "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3000/0a1b2c3d/capsule_sm_120.jpg?t=17&x=1");
+    assert.equal(steamArtBeside(row!.image, "header.jpg"), "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3000/0a1b2c3d/header.jpg?t=17&x=1");
+    assert.equal(
+      steamArtBeside("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/440/capsule_231x87.jpg", "header.jpg"),
+      "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/440/header.jpg",
+    );
+    assert.equal(steamArtBeside("https://example.com/whatever.jpg", "header.jpg"), null);
+    assert.equal(steamArtBeside(undefined, "header.jpg"), null);
+  });
+
+  it("gives Steam search results the header from the store's own capsule URL", async () => {
+    const fetchImpl = (async () =>
+      Response.json({
+        items: [
+          { id: 3000, name: "New Game", type: "app", tiny_image: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3000/0a1b2c3d/capsule_231x87.jpg?t=17" },
+          { id: 440, name: "Old Game", type: "app" },
+        ],
+      })) as typeof fetch;
+    const results = await new SteamProvider(fetchImpl).search("game");
+    assert.equal(results[0]!.imageUrl, "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3000/0a1b2c3d/header.jpg?t=17");
+    assert.equal(results[1]!.imageUrl, "https://cdn.cloudflare.steamstatic.com/steam/apps/440/header.jpg");
   });
 
   it("falls back to Steam without keys and links library games", async () => {

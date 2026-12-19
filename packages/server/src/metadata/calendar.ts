@@ -4,7 +4,7 @@ import type { Library } from "../catalog/library.js";
 import { limitedJson, RateLimiter, type FetchLike } from "./http.js";
 import { igdbImage } from "./igdb.js";
 import type { MetadataService } from "./service.js";
-import { steamCover, steamHeader } from "./steam.js";
+import { steamArtBeside, steamCover, steamHeader } from "./steam.js";
 
 const CACHE_MS = 6 * 3600_000;
 const steamLimiter = new RateLimiter(1600);
@@ -44,13 +44,15 @@ export function steamDate(text: string): string | null {
 }
 
 /** Pulls rows out of the Steam store search results HTML (the store has no JSON for this). */
-export function parseSteamSearch(html: string): Array<{ appId: string; name: string; released: string }> {
-  const out: Array<{ appId: string; name: string; released: string }> = [];
+export function parseSteamSearch(html: string): Array<{ appId: string; name: string; released: string; image?: string }> {
+  const out: Array<{ appId: string; name: string; released: string; image?: string }> = [];
   for (const row of html.split(/<a\s+href="https:\/\/store\.steampowered\.com\/app\//).slice(1)) {
     const appId = row.match(/^(\d+)/)?.[1];
     const name = row.match(/<span class="title">([^<]*)<\/span>/)?.[1];
     const released = row.match(/class="search_released[^"]*">\s*([^<]*?)\s*<\/div>/)?.[1] ?? "";
-    if (appId && name) out.push({ appId, name: decode(name), released: decode(released) });
+    // The row's capsule carries the app's real art folder (hashed for newer apps).
+    const image = row.match(/<img[^>]*\ssrc="(https:\/\/[^"]+)"/)?.[1];
+    if (appId && name) out.push({ appId, name: decode(name), released: decode(released), ...(image ? { image: decode(image) } : {}) });
   }
   return out;
 }
@@ -190,8 +192,8 @@ export class ReleaseCalendar {
         name: x.name,
         releaseDate: date,
         dateText: date ? null : x.released || "Coming soon",
-        coverUrl: steamCover(x.appId),
-        imageUrl: steamHeader(x.appId),
+        coverUrl: steamArtBeside(x.image, "library_600x900.jpg") ?? steamCover(x.appId),
+        imageUrl: steamArtBeside(x.image, "header.jpg") ?? steamHeader(x.appId),
         platforms: ["PC"],
         genres: [],
         url: `https://store.steampowered.com/app/${x.appId}/`,
