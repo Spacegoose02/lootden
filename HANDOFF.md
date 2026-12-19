@@ -930,3 +930,18 @@ menu with **Only hidden games**, so hidden games are easy to find and unhide.
   and store sign-in waits are unchanged on purpose.
 - **Reduced motion.** One rule at the end of `styles.css` stops every animation and transition
   when the system asks for less motion; scripts use `scrollBehavior()` from `web/src/motion.ts`.
+
+## Ad blocker in the browser
+
+The built-in browser blocks ads and trackers with uBlock Origin's and EasyList's filter lists,
+run by Ghostery's filter engine (`@ghostery/adblocker`). Electron can't run uBlock Origin itself
+well, and it allows only one `webRequest.onBeforeRequest` hook per session, so the blocker is
+not `@ghostery/adblocker-electron`'s `enableBlockingInSession` (which would replace the browser
+rules' hook, and resolves its preload with `require.resolve`, which breaks in the bundle).
+Instead `adblock.ts` loads the engine (cached in the app data folder's `adblock/filters.bin`,
+fetched again every 3 days), `WebBrowser.configureSession` asks it about each request after the
+browser rules, and `dist/adblock-preload.cjs` (bundled from the Ghostery preload) hides ad boxes
+and runs the lists' scriptlets. The pure matching is in `adblock-rules.ts`, tested in
+`packages/desktop/test/adblock.test.ts`. The start page switches it on or off
+(`browserAdblock`), the 🛡 by the address bar pauses it per site (`browserAdblockPaused`), and
+kid-safe browsing always blocks.

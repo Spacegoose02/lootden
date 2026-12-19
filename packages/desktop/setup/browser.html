@@ -35,6 +35,12 @@
       #address { flex: 1; min-width: 0; padding: 0.45em 1em; border-radius: 999px; border: 1px solid var(--border); background: var(--bg2); }
       #address:focus { border-color: var(--accent2); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent2) 40%, transparent); }
       #star.on { color: #ffcf5c; }
+      /* The ad blocker's shield: green with what it stopped on this page, grey where it's paused or off. */
+      #shield { display: inline-flex; align-items: center; gap: 0.25em; }
+      #shield.on { color: #4be39a; }
+      #shield.off { color: var(--muted); }
+      #shield .n { font-size: 0.75rem; font-weight: 800; }
+      #shield .n:empty { display: none; }
       .mode { font-size: 0.75rem; font-weight: 700; color: var(--muted); white-space: nowrap; padding: 0 0.4em; }
       .mode b { color: var(--accent2); }
       .mode kbd { font: inherit; font-weight: 800; padding: 0 0.4em; border-radius: 6px; color: var(--accentText); background: var(--accent2); }
@@ -98,6 +104,7 @@
         <button id="home" title="Start page" aria-label="Start page">⌂</button>
         <form id="form"><input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Search or type a web address" aria-label="Address" /></form>
         <button id="star" title="Add to the start page" aria-label="Bookmark">☆</button>
+        <button id="shield" title="Ad blocker" aria-label="Ad blocker" hidden>🛡<span class="n"></span></button>
         <button id="dl" title="Send a magnet or download link to LootDen downloads" aria-label="Send to LootDen downloads" hidden>⇩</button>
         <span class="mode" id="mode" aria-live="polite"></span>
         <button id="fit" title="How the stream fills the screen (Ctrl+Shift+F)" aria-label="Screen fit" hidden></button>
@@ -142,6 +149,11 @@
       </section>
       <h2>Search with</h2>
       <div class="row" id="engines" role="radiogroup" aria-label="Search engine"></div>
+      <section id="adblockBox" hidden>
+        <h2>Block ads and trackers</h2>
+        <div class="row" id="adblock" role="radiogroup" aria-label="Ad blocker"></div>
+        <p class="muted" id="adblockNote"></p>
+      </section>
       <p class="muted hints">
         Controller: <kbd>A</kbd>select <kbd>B</kbd>back <kbd>Y</kbd>address bar <kbd>LB</kbd><kbd>RB</kbd>tabs <kbd>View</kbd>toolbar or page. On a page the left stick moves a pointer, <kbd>A</kbd>clicks, <kbd>X</kbd> on a link sends it to LootDen downloads and the right stick scrolls;
         <kbd>Menu</kbd>hands the controller to the page for cloud gaming, and <kbd>View</kbd>+<kbd>Menu</kbd> takes it back.
@@ -243,6 +255,7 @@
         $("star").title = marked ? "Take off the start page" : "Add to the start page";
         if (document.activeElement !== $("address")) $("address").value = tab?.url ?? "";
         renderDownloads();
+        renderShield();
         renderStart();
         renderFit();
         renderBandit();
@@ -306,6 +319,22 @@
           b.addEventListener("click", () => br.launch(l.id).catch(() => ($("err").textContent = `Couldn't open ${l.name}. Is it installed?`)));
           launchers.append(b);
         }
+        const a = state.adblock ?? { available: false };
+        $("adblockBox").hidden = !a.available || !!state.kids;
+        if (!$("adblockBox").hidden) {
+          const row = $("adblock");
+          row.replaceChildren();
+          for (const [on, label] of [[true, "On"], [false, "Off"]]) {
+            const b = Object.assign(document.createElement("button"), { className: "chip", textContent: label });
+            b.setAttribute("role", "radio");
+            b.setAttribute("aria-checked", String(a.on === on));
+            b.addEventListener("click", () => br.adblock(on));
+            row.append(b);
+          }
+          $("adblockNote").textContent = a.on
+            ? "Uses uBlock Origin's and EasyList's filter lists. If a site breaks, click the 🛡 by the address bar to allow ads there."
+            : "Ads and trackers load as usual.";
+        }
         const engines = $("engines");
         engines.replaceChildren();
         for (const e of state.engines) {
@@ -315,6 +344,23 @@
           b.addEventListener("click", () => br.search(e.id));
           engines.append(b);
         }
+      }
+
+      /** The shield by the address bar: what the ad blocker stopped here; a click pauses it on this site. */
+      function renderShield() {
+        const a = state.adblock ?? { available: false };
+        const b = $("shield");
+        b.hidden = !a.available || !onPage() || !a.site;
+        if (b.hidden) return;
+        const working = a.on && !a.paused;
+        b.className = working ? "on" : "off";
+        b.querySelector(".n").textContent = working && a.count ? String(a.count > 999 ? "999+" : a.count) : "";
+        b.disabled = !!state.kids || !a.on;
+        b.title = !a.on
+          ? "The ad blocker is off (turn it on from the start page)"
+          : a.paused
+            ? `Ads are allowed on ${a.site}. Click to block them again.`
+            : `${a.count ? `${a.count} ads and trackers blocked on this page.` : a.ready ? "Blocking ads and trackers." : "Getting the ad block lists..."}${state.kids ? "" : ` Click to allow ads on ${a.site} (for a site that won't work).`}`;
       }
 
       function renderDownloads() {
@@ -373,6 +419,7 @@
       $("reload").addEventListener("click", () => (current()?.loading ? br.stop() : br.reload()));
       $("home").addEventListener("click", () => br.home());
       $("star").addEventListener("click", () => br.toggleBookmark());
+      $("shield").addEventListener("click", () => br.adblockSite());
       $("full").addEventListener("click", () => br.fullscreen());
       $("fit").addEventListener("click", () => {
         const order = Object.keys(FITS);
