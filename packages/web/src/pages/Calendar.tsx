@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { GameListing } from "@lootden/shared";
 import { api, type ListingResult } from "../api";
@@ -8,24 +8,65 @@ import { RequestButton } from "./Requests";
 
 const RANGES = [30, 90, 180] as const;
 const PAST = [0, 30, 90] as const;
+const VIEW_KEY = "lootden.calendarView";
+const DAY_MS = 86400_000;
+/** How far the month grid can page: the server looks at most a year either way. */
+const MONTH_LIMIT = 11;
 
-/** Upcoming releases grouped by month, then by day. */
+/** "YYYY-MM-DD" for a local date. */
+function isoDay(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Upcoming releases, as a list grouped by month and day, or as a month grid. */
 export function Calendar() {
   const { me } = useAuth();
   const canRequest = me?.role !== "admin";
+  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid"));
   const [days, setDays] = useState<number>(90);
   const [platform, setPlatform] = useState<"pc" | "all">("pc");
   const [past, setPast] = useState<number>(0);
+  // The month the grid shows, counted from this month.
+  const [offset, setOffset] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
   const [data, setData] = useState<(ListingResult & { error?: string }) | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [reload, setReload] = useState(0);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = isoDay(new Date());
+
+  const pickView = (v: "grid" | "list") => {
+    setView(v);
+    localStorage.setItem(VIEW_KEY, v);
+  };
+
+  // The grid asks for exactly the month on screen; the list for its chosen range.
+  const shown = useMemo(() => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth() + offset, 1, 12);
+    const end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0, 12);
+    const noon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).getTime();
+    return {
+      start,
+      end,
+      past: Math.max(0, Math.ceil((noon - start.getTime()) / DAY_MS) + 1),
+      days: Math.max(7, Math.ceil((end.getTime() - noon) / DAY_MS) + 1),
+    };
+  }, [offset]);
+  const query = view === "grid" ? { days: shown.days, past: shown.past } : { days, past };
 
   useEffect(() => {
     setError("");
-    api.calendar(days, platform, past).then(setData, (e: Error) => setError(e.message));
-  }, [days, platform, past, reload]);
+    setData(null);
+    let live = true;
+    api.calendar(query.days, platform, query.past).then(
+      (d) => live && setData(d),
+      (e: Error) => live && setError(e.message),
+    );
+    return () => {
+      live = false;
+    };
+  }, [query.days, query.past, platform, reload]);
 
   const remove = async (id: string) => {
     try {
@@ -57,6 +98,13 @@ export function Calendar() {
       <div className="inline" style={{ justifyContent: "space-between" }}>
         <h1>Release calendar</h1>
         <div className="inline">
+          <div className="segmented" role="tablist" aria-label="View">
+            {(["grid", "list"] as const).map((v) => (
+              <button key={v} role="tab" aria-selected={view === v} className={view === v ? "active" : ""} onClick={() => pickView(v)}>
+                {v === "grid" ? "Calendar" : "List"}
+              </button>
+            ))}
+          </div>
           <div className="segmented" role="tablist" aria-label="Platforms">
             {(["pc", "all"] as const).map((p) => (
               <button key={p} role="tab" aria-selected={platform === p} className={platform === p ? "active" : ""} onClick={() => setPlatform(p)}>
@@ -64,6 +112,8 @@ export function Calendar() {
               </button>
             ))}
           </div>
+          {view === "list" && (
+          <>
           <div className="segmented" role="tablist" aria-label="Past">
             {PAST.map((d) => (
               <button key={d} role="tab" aria-selected={past === d} className={past === d ? "active" : ""} onClick={() => setPast(d)}>
@@ -78,6 +128,8 @@ export function Calendar() {
               </button>
             ))}
           </div>
+          </>
+          )}
           {!me?.user?.kidMode && (
             <button className="primary" onClick={() => setAdding(!adding)} aria-expanded={adding}>
               Add a date
@@ -110,8 +162,25 @@ export function Calendar() {
       )}
       {error && <p className="error">{error}</p>}
       {!data && !error && <p className="muted">Loading…</p>}
-      {data && data.items.length === 0 && <p className="muted">Nothing announced for this range.</p>}
-      {months.months.map(([month, m]) => (
+      {view === "grid" && (
+        <MonthGrid
+          start={shown.start}
+          end={shown.end}
+          today={today}
+          items={data?.items ?? []}
+          loading={!data && !error}
+          offset={offset}
+          onMove={(n) => {
+            setOffset(n);
+            setPicked(null);
+          }}
+          picked={picked}
+          onPick={setPicked}
+          renderGame={(i) => <CalendarGame key={`${i.provider}:${i.providerId}`} item={i} onDelete={remove} canRequest={canRequest} />}
+        />
+      )}
+      {view === "list" && data && data.items.length === 0 && <p className="muted">Nothing announced for this range.</p>}
+      {view === "list" && months.months.map(([month, m]) => (
         <section key={month} className="cal-month">
           <h2>{new Date(`${month}-15T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
           {[...m.dated.entries()].map(([date, items]) => (
@@ -129,7 +198,7 @@ export function Calendar() {
           ))}
         </section>
       ))}
-      {months.later.length > 0 && (
+      {view === "list" && months.later.length > 0 && (
         <section className="cal-month">
           <h2>Date to be confirmed</h2>
           <div className="cal-games loose">
@@ -140,6 +209,109 @@ export function Calendar() {
         </section>
       )}
     </div>
+  );
+}
+
+const MAX_IN_CELL = 3;
+
+/** One month as a grid of weeks; pick a day to see everything out on it. */
+function MonthGrid({
+  start,
+  end,
+  today,
+  items,
+  loading,
+  offset,
+  onMove,
+  picked,
+  onPick,
+  renderGame,
+}: {
+  start: Date;
+  end: Date;
+  today: string;
+  items: GameListing[];
+  loading: boolean;
+  offset: number;
+  onMove: (offset: number) => void;
+  picked: string | null;
+  onPick: (day: string | null) => void;
+  renderGame: (item: GameListing) => ReactNode;
+}) {
+  const byDay = useMemo(() => {
+    const out = new Map<string, GameListing[]>();
+    for (const i of items) if (i.releaseDate) out.set(i.releaseDate, [...(out.get(i.releaseDate) ?? []), i]);
+    return out;
+  }, [items]);
+  const cells = useMemo(() => {
+    const out: (string | null)[] = Array(start.getDay()).fill(null);
+    for (let d = 1; d <= end.getDate(); d++) out.push(isoDay(new Date(start.getFullYear(), start.getMonth(), d, 12)));
+    while (out.length % 7) out.push(null);
+    return out;
+  }, [start, end]);
+  // Sunday first, in the reader's own language.
+  const weekdays = useMemo(() => Array.from({ length: 7 }, (_, n) => new Date(2023, 0, 1 + n, 12).toLocaleDateString(undefined, { weekday: "short" })), []);
+  const pickedItems = picked ? (byDay.get(picked) ?? []) : [];
+
+  return (
+    <section className="cal-grid-wrap">
+      <div className="cal-grid-nav">
+        <button className="ghost" onClick={() => onMove(offset - 1)} disabled={offset <= -MONTH_LIMIT} aria-label="Previous month">
+          ‹
+        </button>
+        <h2>{start.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
+        <button className="ghost" onClick={() => onMove(offset + 1)} disabled={offset >= MONTH_LIMIT} aria-label="Next month">
+          ›
+        </button>
+        {offset !== 0 && (
+          <button className="ghost small" onClick={() => onMove(0)}>
+            This month
+          </button>
+        )}
+        {loading && <span className="muted small">Loading…</span>}
+      </div>
+      <div className="cal-grid" role="grid">
+        {weekdays.map((w) => (
+          <div key={w} className="cal-grid-dow" role="columnheader">
+            {w}
+          </div>
+        ))}
+        {cells.map((day, n) => {
+          if (!day) return <div key={`blank-${n}`} className="cal-cell blank" />;
+          const games = byDay.get(day) ?? [];
+          const cls = `cal-cell${day === today ? " today" : ""}${day === picked ? " picked" : ""}${games.length ? " has" : ""}`;
+          return (
+            <button key={day} className={cls} onClick={() => onPick(day === picked ? null : day)} aria-pressed={day === picked} aria-label={`${new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}: ${games.length} ${games.length === 1 ? "release" : "releases"}`}>
+              <span className="cal-cell-num">{Number(day.slice(8))}</span>
+              {games.length > 0 && <span className="cal-cell-count">{games.length}</span>}
+              <span className="cal-cell-games">
+                {games.slice(0, MAX_IN_CELL).map((g) => {
+                  const image = g.coverUrl ?? g.imageUrl;
+                  return (
+                    <span key={`${g.provider}:${g.providerId}`} className={`cal-cell-game${g.provider === "custom" ? " custom" : ""}${g.libraryId ? " owned" : ""}`}>
+                      {image ? <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="cal-cell-pin">{g.provider === "custom" ? "★" : ""}</span>}
+                      <span className="cal-cell-name">{g.name}</span>
+                    </span>
+                  );
+                })}
+                {games.length > MAX_IN_CELL && <span className="cal-cell-more">+{games.length - MAX_IN_CELL} more</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {picked && (
+        <div className="cal-picked">
+          <h3>
+            {new Date(`${picked}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+            {picked === today && " · today"}
+          </h3>
+          {pickedItems.length ? <div className="cal-games">{pickedItems.map(renderGame)}</div> : <p className="muted small">Nothing out this day.</p>}
+        </div>
+      )}
+      {!picked && !loading && byDay.size > 0 && <p className="muted small">Pick a day to see everything out on it.</p>}
+      {!loading && byDay.size === 0 && <p className="muted">Nothing announced for this month.</p>}
+    </section>
   );
 }
 
