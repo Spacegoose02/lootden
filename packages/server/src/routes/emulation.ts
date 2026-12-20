@@ -108,7 +108,8 @@ export function emulationRoutes(app: FastifyInstance, ctx: AppContext, ps2Dir: s
     // Play time limits and bedtime count here too, not just in the desktop app.
     if (user.user) {
       const today = ctx.family.allowance(user.user.id);
-      if (today.limited && !today.canPlay) throw new HttpProblem(403, today.reason ?? "No play time left today");
+      // A pause or a Den Duty lock blocks play even for a kid with no time limits set.
+      if (!today.canPlay) throw new HttpProblem(403, today.reason ?? "No play time left today");
       const earn = ctx.family.gameLock(user.user.id, game.id);
       if (earn.reason) throw new HttpProblem(403, earn.reason);
     }

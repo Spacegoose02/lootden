@@ -62,6 +62,18 @@ describe("play time limits", () => {
     assert.match(blocked.json().error, /play time/);
   });
 
+  it("keeps a paused kid out of games in the browser even with no time limits", async () => {
+    const { app, ctx } = await makeApp(root);
+    const admin = await person(app, ctx, "papa", { role: "admin" });
+    const kid = await person(app, ctx, "lea");
+    const portal = gameId(ctx, /portal/i);
+    assert.equal((await app.inject({ url: `/api/games/${portal}/play`, headers: kid.headers })).statusCode, 400, "not paused: Portal just isn't a browser game");
+    await app.inject({ method: "PUT", url: `/api/users/${kid.id}/paused`, headers: admin.headers, payload: { paused: true } });
+    const blocked = await app.inject({ url: `/api/games/${portal}/play`, headers: kid.headers });
+    assert.equal(blocked.statusCode, 403);
+    assert.match(blocked.json().error, /paused/);
+  });
+
   it("counts sessions, lets kids ask for bonus time and admins grant it", async () => {
     const { app, ctx } = await makeApp(root);
     const admin = await person(app, ctx, "mum", { role: "admin" });

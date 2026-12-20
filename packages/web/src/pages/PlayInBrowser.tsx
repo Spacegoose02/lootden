@@ -28,7 +28,7 @@ export function PlayInBrowser() {
   useEffect(() => {
     api.allowance().then(setToday, () => setToday(null));
   }, []);
-  const blocked = today && today.limited && !today.canPlay ? (today.reason ?? "No play time left today") : "";
+  const blocked = today && !today.canPlay ? (today.reason ?? "No play time left today") : "";
   // Waits for the game too: a PS2 game's page may need loading again first (below).
   const running = game !== null && today !== undefined && !blocked && !closed;
 
