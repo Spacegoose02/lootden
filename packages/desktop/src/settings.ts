@@ -95,8 +95,11 @@ export interface DesktopSettings {
   linuxRunner?: { default: string; games: Record<string, string> };
   /** Add to Steam: which Steam account's library LootDen's games go in (its userdata id). */
   steamUser?: string;
-  /** The Library's Apps on this PC: programs added by hand, and apps (found launchers or added ones) hidden from the list. */
-  apps?: { custom: CustomApp[]; hidden: string[] };
+  /**
+   * The Library's Apps on this PC: programs added by hand, apps (found launchers or added ones)
+   * hidden from the list, and pictures picked for apps (app id to a file in the AppPictures folder).
+   */
+  apps?: { custom: CustomApp[]; hidden: string[]; pictures?: Record<string, string> };
 }
 
 export function defaultSettings(): DesktopSettings {

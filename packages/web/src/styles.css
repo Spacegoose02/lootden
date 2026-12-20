@@ -5768,6 +5768,12 @@ html[data-lootden-frame] .lightbox {
   height: 56px;
   object-fit: contain;
 }
+/* A picture picked for the app: any shape, as big as the tile allows. */
+.app-launch img.app-picture {
+  width: 100%;
+  height: 88px;
+  border-radius: calc(var(--radius) * 0.6);
+}
 .app-initial {
   display: grid;
   place-items: center;

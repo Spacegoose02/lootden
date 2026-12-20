@@ -58,7 +58,7 @@ export function LibraryApps() {
       {items.map((a) => (
         <div key={a.id} className={`app-tile${a.hidden ? " hidden-app" : ""}${a.missing ? " missing" : ""}`}>
           <button className="app-launch" onClick={() => void launch(a)} disabled={editing || starting === a.id || a.missing} title={a.missing ? `Not found at ${a.path}` : a.path ?? a.name}>
-            {a.icon ? <img src={a.icon} alt="" /> : <span className="app-initial" aria-hidden="true">{a.name.slice(0, 1).toUpperCase()}</span>}
+            {a.icon ? <img className={a.customPicture ? "app-picture" : undefined} src={a.icon} alt="" /> : <span className="app-initial" aria-hidden="true">{a.name.slice(0, 1).toUpperCase()}</span>}
             <span className="app-name">{a.name}</span>
             {starting === a.id && <span className="muted small">Starting…</span>}
             {a.missing && <span className="muted small">File not found</span>}
@@ -84,6 +84,16 @@ export function LibraryApps() {
               {a.kind === "custom" && (
                 <button className="ghost small" onClick={() => setRenaming({ id: a.id, name: a.name })}>
                   Rename
+                </button>
+              )}
+              {bridge.setAppPicture && (
+                <button className="ghost small" onClick={() => void run(() => bridge.setAppPicture!(a.id))}>
+                  Picture
+                </button>
+              )}
+              {a.customPicture && bridge.resetAppPicture && (
+                <button className="ghost small" title="Go back to the program's own icon" onClick={() => void run(() => bridge.resetAppPicture!(a.id))}>
+                  Reset picture
                 </button>
               )}
               <button className="ghost small" onClick={() => void run(() => bridge.editApp!(a.id, { hidden: !a.hidden }))}>

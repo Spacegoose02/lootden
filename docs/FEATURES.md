@@ -69,6 +69,9 @@ and screenshots; setup is in the README, [CONFIGURATION.md](CONFIGURATION.md) an
 - Add to Steam: puts the PC's LootDen games in Steam as non-Steam games with their covers,
   so they show in Big Picture and the Steam Deck's Game Mode. Steam starts them through
   `lootden://play/<id>`, so play time and limits still count.
+- **Apps** in the Library (desktop app, per PC): the game launchers found on the PC and apps
+  added by hand (Discord, OBS...). Under Edit, **Picture** swaps an app's icon for any picture
+  (PNG, JPEG, WebP, GIF, BMP or ICO, under 8 MB), and **Reset picture** brings the icon back.
 - **Launch options** (desktop app, per PC): extra ways to start a game, such as SMAPI for Stardew
   Valley or a mod launcher that has to wait for GTA V to load first (start, wait so many seconds,
   start the next program), plus scripts and programs to run before a game starts and after it

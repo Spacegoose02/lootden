@@ -216,6 +216,46 @@ export function cleanCustomApps(list: unknown): CustomApp[] {
   return out;
 }
 
+// ---- Pictures picked for apps -------------------------------------------------------------
+
+/** Image files an app's picture can be, by extension. */
+export const APP_PICTURE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".bmp": "image/bmp",
+  ".ico": "image/x-icon",
+};
+
+/** Pictures bigger than this aren't taken: they're shown as data: URLs on every visit. */
+export const APP_PICTURE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** The picture's type, or null when the file isn't an image an app can have. */
+export function appPictureMime(file: string): string | null {
+  return APP_PICTURE_TYPES[path.extname(file).toLowerCase()] ?? null;
+}
+
+/** The file name a picture is kept under in the app's pictures folder. */
+export function appPictureName(file: string): string {
+  return `${randomBytes(8).toString("hex")}${path.extname(file).toLowerCase()}`;
+}
+
+/**
+ * Pictures from the settings file: app id to a plain file name in the pictures folder. Anything
+ * else (a path, a folder, a file that isn't an image) is dropped, so the settings file can never
+ * point the app at a file outside that folder.
+ */
+export function cleanAppPictures(map: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!map || typeof map !== "object" || Array.isArray(map)) return out;
+  for (const [id, name] of Object.entries(map)) {
+    if (typeof name === "string" && /^[a-z0-9_-]+\.[a-z]+$/i.test(name) && appPictureMime(name)) out[id] = name;
+  }
+  return out;
+}
+
 /**
  * How an added app starts: programs run directly from their own folder; shortcuts, links and
  * anything else open the way double-clicking them would (null: hand it to the shell).
