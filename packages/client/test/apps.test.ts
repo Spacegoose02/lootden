@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appNameFor, cleanCustomApps, customAppCommand, findLaunchers, newCustomApp, XBOX_APP_ID, type LauncherProbe } from "../src/apps.js";
+import { appNameFor, appPictureMime, appPictureName, cleanAppPictures, cleanCustomApps, customAppCommand, findLaunchers, newCustomApp, XBOX_APP_ID, type LauncherProbe } from "../src/apps.js";
 
 const probe = (files: string[], extra: Partial<LauncherProbe> = {}): LauncherProbe => {
   const set = new Set(files.map((f) => f.toLowerCase()));
@@ -72,5 +72,22 @@ describe("apps added by hand", () => {
   it("keeps only well-formed apps from the settings file", () => {
     const apps = cleanCustomApps([{ id: "a", name: "Claude", path: "C:\\Claude.exe" }, { id: "a", name: "Again", path: "C:\\x.exe" }, { id: "b" }, "junk", { id: "c", path: "C:\\Spotify.exe" }]);
     assert.deepEqual(apps, [{ id: "a", name: "Claude", path: "C:\\Claude.exe" }, { id: "c", name: "Spotify", path: "C:\\Spotify.exe" }]);
+  });
+});
+
+describe("pictures picked for apps", () => {
+  it("takes common image files only", () => {
+    assert.equal(appPictureMime("C:\\Pics\\Claude.PNG"), "image/png");
+    assert.equal(appPictureMime("/home/me/discord.jpeg"), "image/jpeg");
+    assert.equal(appPictureMime("C:\\Tools\\obs64.exe"), null);
+    assert.equal(appPictureMime("logo.svg"), null);
+    assert.match(appPictureName("C:\\Pics\\Banner.WebP"), /^[0-9a-f]{16}\.webp$/);
+  });
+
+  it("keeps only plain picture names from the settings file", () => {
+    const pictures = cleanAppPictures({ a: "0123abcd.png", "launcher:steam": "ffee.jpg", b: "..\\..\\secrets.png", c: "/etc/passwd", d: "notes.txt", e: 5 });
+    assert.deepEqual(pictures, { a: "0123abcd.png", "launcher:steam": "ffee.jpg" });
+    assert.deepEqual(cleanAppPictures(["x.png"]), {});
+    assert.deepEqual(cleanAppPictures(undefined), {});
   });
 });

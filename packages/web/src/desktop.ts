@@ -473,6 +473,9 @@ export interface DesktopBridge {
   addApp?(): Promise<LibraryApp[]>;
   editApp?(id: string, patch: { name?: string; hidden?: boolean }): Promise<LibraryApp[]>;
   removeApp?(id: string): Promise<LibraryApp[]>;
+  /** Asks for a picture in the file picker and shows it on the app's tile instead of its icon. */
+  setAppPicture?(id: string): Promise<LibraryApp[]>;
+  resetAppPicture?(id: string): Promise<LibraryApp[]>;
   launchApp?(id: string): Promise<void>;
   /** Disc/installer games: install once on this PC and upload the result. Missing in older apps. */
   prepare?(gameId: string): Promise<GameDetailLike | null>;
@@ -667,8 +670,10 @@ export interface LibraryApp {
   id: string;
   name: string;
   kind: "launcher" | "custom";
-  /** The program's icon as a data: URL, when it has one. */
+  /** The picture picked for the app, else the program's icon, as a data: URL (null: neither). */
   icon: string | null;
+  /** The icon is a picture picked for the app (older desktop apps leave this out). */
+  customPicture?: boolean;
   hidden: boolean;
   /** Added apps: the file, and whether it's gone. */
   path?: string;

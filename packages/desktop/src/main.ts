@@ -143,7 +143,11 @@ import {
   greenlightState,
   installGreenlight,
   removeGreenlight,
+  APP_PICTURE_MAX_BYTES,
+  appPictureMime,
+  appPictureName,
   cleanAppName,
+  cleanAppPictures,
   cleanCustomApps,
   customAppCommand,
   findLaunchers,
@@ -3572,14 +3576,43 @@ function registerIpc(): void {
   };
   const appSettings = () => {
     const a = settings.get().apps;
-    return { custom: cleanCustomApps(a?.custom), hidden: Array.isArray(a?.hidden) ? a.hidden.filter((h): h is string => typeof h === "string") : [] };
+    return {
+      custom: cleanCustomApps(a?.custom),
+      hidden: Array.isArray(a?.hidden) ? a.hidden.filter((h): h is string => typeof h === "string") : [],
+      pictures: cleanAppPictures(a?.pictures),
+    };
+  };
+  /** Pictures picked for apps are copied here, so moving or deleting the original doesn't lose them. */
+  const appPicturesDir = () => path.join(app.getPath("userData"), "AppPictures");
+  const appPictures = new Map<string, string | null>();
+  const pictureOf = async (name: string | undefined): Promise<string | null> => {
+    if (!name) return null;
+    if (!appPictures.has(name)) {
+      const data = await readFile(path.join(appPicturesDir(), name)).catch(() => null);
+      appPictures.set(name, data ? `data:${appPictureMime(name)};base64,${data.toString("base64")}` : null);
+    }
+    return appPictures.get(name) ?? null;
+  };
+  /** An app's picture: the one picked for it, else its program's icon. */
+  const appPicture = async (id: string, file: string | null, pictures: Record<string, string>) => {
+    const picked = await pictureOf(pictures[id]);
+    return picked ? { icon: picked, customPicture: true } : { icon: await iconOf(file), customPicture: false };
+  };
+  const dropAppPicture = async (name: string | undefined) => {
+    if (!name) return;
+    appPictures.delete(name);
+    await rm(path.join(appPicturesDir(), name), { force: true }).catch(() => {});
   };
   const appsView = async (fresh = false) => {
-    const { custom, hidden } = appSettings();
+    const { custom, hidden, pictures } = appSettings();
     const launchers = await foundLaunchers(fresh);
     return [
-      ...(await Promise.all(launchers.map(async (l) => ({ id: `launcher:${l.id}`, name: l.name, kind: "launcher" as const, icon: await iconOf(l.exe), hidden: hidden.includes(`launcher:${l.id}`) })))),
-      ...(await Promise.all(custom.map(async (c) => ({ id: c.id, name: c.name, kind: "custom" as const, path: c.path, icon: await iconOf(c.path), missing: !existsSync(c.path), hidden: hidden.includes(c.id) })))),
+      ...(await Promise.all(
+        launchers.map(async (l) => ({ id: `launcher:${l.id}`, name: l.name, kind: "launcher" as const, ...(await appPicture(`launcher:${l.id}`, l.exe, pictures)), hidden: hidden.includes(`launcher:${l.id}`) })),
+      )),
+      ...(await Promise.all(
+        custom.map(async (c) => ({ id: c.id, name: c.name, kind: "custom" as const, path: c.path, ...(await appPicture(c.id, c.path, pictures)), missing: !existsSync(c.path), hidden: hidden.includes(c.id) })),
+      )),
     ];
   };
   const saveApps = (patch: Partial<ReturnType<typeof appSettings>>) => settings.update({ apps: { ...appSettings(), ...patch } });
@@ -3622,7 +3655,45 @@ function registerIpc(): void {
   ipcMain.handle("gm:removeApp", async (e, id: unknown) => {
     fromServer(e);
     const cur = appSettings();
-    saveApps({ custom: cur.custom.filter((c) => c.id !== id), hidden: cur.hidden.filter((h) => h !== id) });
+    const pictures = { ...cur.pictures };
+    const picture = typeof id === "string" ? pictures[id] : undefined;
+    if (typeof id === "string") delete pictures[id];
+    saveApps({ custom: cur.custom.filter((c) => c.id !== id), hidden: cur.hidden.filter((h) => h !== id), pictures });
+    await dropAppPicture(picture);
+    return appsView();
+  });
+  /** Picks a picture for an app. Like adding an app, the file only comes from the file picker here. */
+  ipcMain.handle("gm:setAppPicture", async (e, id: unknown) => {
+    fromServer(e);
+    if (typeof id !== "string" || !(await appsView()).some((a) => a.id === id)) throw new Error("No such app");
+    const r = await dialog.showOpenDialog(win!, {
+      title: "Pick a picture for the app",
+      properties: ["openFile"],
+      filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico"] }],
+    });
+    const file = r.canceled ? null : r.filePaths[0];
+    if (!file) return appsView();
+    if (!appPictureMime(file)) throw new Error("Pick a PNG, JPEG, WebP, GIF, BMP or ICO picture");
+    if ((await stat(file)).size > APP_PICTURE_MAX_BYTES) throw new Error("That picture is too big: pick one under 8 MB");
+    const name = appPictureName(file);
+    await mkdir(appPicturesDir(), { recursive: true });
+    await writeFile(path.join(appPicturesDir(), name), await readFile(file));
+    const cur = appSettings();
+    const old = cur.pictures[id];
+    saveApps({ pictures: { ...cur.pictures, [id]: name } });
+    await dropAppPicture(old);
+    return appsView();
+  });
+  /** Goes back to the program's own icon. */
+  ipcMain.handle("gm:resetAppPicture", async (e, id: unknown) => {
+    fromServer(e);
+    if (typeof id !== "string") throw new Error("No such app");
+    const cur = appSettings();
+    const pictures = { ...cur.pictures };
+    const old = pictures[id];
+    delete pictures[id];
+    saveApps({ pictures });
+    await dropAppPicture(old);
     return appsView();
   });
   /** Starts an app by its id: the page never names a program to run. */
