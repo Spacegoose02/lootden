@@ -473,6 +473,24 @@ export interface GameInfo extends GameListing {
   ageRatings: AgeRating[];
 }
 
+/**
+ * A guide or link on a game's page. Shared ones (added by an admin) show for everyone who can
+ * see the game; the rest are only the profile's own. A link opens `url`; a written guide shows
+ * `body`; one can have both (a wiki page with your own notes on it).
+ */
+export interface GameGuide {
+  id: number;
+  gameId: string;
+  title: string;
+  url: string | null;
+  body: string | null;
+  shared: boolean;
+  /** Whether the person asking can edit or delete it: their own, or a shared one for admins. */
+  canEdit: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** A game's manual: a PDF that came in its files, or one an admin uploaded. */
 export interface GameManual {
   name: string;
