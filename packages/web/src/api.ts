@@ -45,6 +45,7 @@ import type {
   RomDat,
   GameDetail,
   GameInfo,
+  GameGuide,
   GameManual,
   GameListing,
   GameSummary,
@@ -739,6 +740,10 @@ export const api = {
   manuals: (id: string) => call<GameManual[]>("GET", `/api/games/${encodeURIComponent(id)}/manuals`),
   uploadManual: (id: string, file: File) => upload<{ ok: true }>("PUT", `/api/games/${encodeURIComponent(id)}/manual`, file, "application/pdf"),
   removeManual: (id: string) => call<{ ok: true }>("DELETE", `/api/games/${encodeURIComponent(id)}/manual`),
+  guides: (id: string) => call<GameGuide[]>("GET", `/api/games/${encodeURIComponent(id)}/guides`),
+  addGuide: (id: string, g: { title: string; url: string | null; body: string | null; shared: boolean }) => call<GameGuide>("POST", `/api/games/${encodeURIComponent(id)}/guides`, g),
+  updateGuide: (guideId: number, g: { title?: string; url?: string | null; body?: string | null }) => call<GameGuide>("PATCH", `/api/guides/${guideId}`, g),
+  deleteGuide: (guideId: number) => call<{ ok: true }>("DELETE", `/api/guides/${guideId}`),
   preview: (id: string) => call<{ trailer: GameInfo["trailer"] }>("GET", `/api/games/${encodeURIComponent(id)}/preview`),
 
   clients: () => call<ClientFile[]>("GET", "/api/clients"),

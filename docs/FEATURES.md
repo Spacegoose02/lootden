@@ -20,6 +20,10 @@ and screenshots; setup is in the README, [CONFIGURATION.md](CONFIGURATION.md) an
 - **Manuals**: PDFs that come with a game show as "Read the manual" on its page and open full
   screen (B closes them). Admins can upload one under the game's Admin tab, e.g. a scanned manual
   for an emulated game.
+- **Guides & links**: on a game's page, one click to a wiki, a walkthrough video or written
+  notes (a cheat sheet, install steps). Admins add ones everyone sees; each profile keeps its own
+  too, kids included on kid-safe games. Written guides open full screen (B closes them, the right
+  stick scrolls); links open in the browser, or the built-in one on a handheld.
 - **Organizing**: your own tags and custom fields (like "Mods installed"), favourites, hiding
   games, and Select… on the Library page to tag, favourite, hide, set a status or shelve many
   games at once. **Smart shelves** fill themselves from rules (genre, tag, status, never played,

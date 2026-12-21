@@ -30,6 +30,7 @@ import type { TruckModListStore } from "./truckmods/list.js";
 import type { StardewModStore } from "./stardewmods/store.js";
 import type { VersionChecker } from "./news/version-check.js";
 import type { JournalStore } from "./users/journal.js";
+import type { GuideStore } from "./users/guides.js";
 import type { NexusMods } from "./news/nexus.js";
 import type { TimeToBeat } from "./metadata/time-to-beat.js";
 import type { SourceRegistry } from "./sources/registry.js";
@@ -101,6 +102,8 @@ export interface AppContext {
   stardewMods: StardewModStore;
   versions: VersionChecker;
   journal: JournalStore;
+  /** Guides and quick links on games' pages. */
+  guides: GuideStore;
   nexus: NexusMods;
   sources: SourceRegistry;
   /** Library add-ons: people's Steam, GOG, Epic... accounts and the games they own there. */

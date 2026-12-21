@@ -46,6 +46,7 @@ import { arcadeRoutes } from "./routes/arcade.js";
 import { licenceRoutes } from "./routes/licences.js";
 import { ISOLATION_HEADERS, loadEmulationSettings, PLAY_PAGE_ISOLATION_HEADERS, PS2_WEB_PREFIX } from "./emulation/ps2-web.js";
 import { extraRoutes } from "./routes/extras.js";
+import { guideRoutes } from "./routes/guides.js";
 import { Notifier } from "./alerts/notifier.js";
 import { Scanner } from "./connectors/scan.js";
 import { WantedService } from "./news/wanted.js";
@@ -61,6 +62,7 @@ import { StardewModStore } from "./stardewmods/store.js";
 import { stardewModRoutes } from "./routes/stardewmods.js";
 import { VersionChecker } from "./news/version-check.js";
 import { JournalStore } from "./users/journal.js";
+import { GuideStore } from "./users/guides.js";
 import { NexusMods } from "./news/nexus.js";
 import { HowLongToBeat } from "./metadata/hltb.js";
 import { timeToBeat } from "./metadata/time-to-beat.js";
@@ -345,6 +347,7 @@ export function buildContext(config: ServerConfig, db: Db, log: Log, opts: Build
     stardewMods: new StardewModStore(db, config.dataDir),
     versions: new VersionChecker(db, library, updates, notifier, () => settings().itch.apiKey, opts.fetchImpl),
     journal: new JournalStore(db),
+    guides: new GuideStore(db),
     nexus: new NexusMods(() => settings().nexus.apiKey, opts.fetchImpl),
     sources: new SourceRegistry(db, wishlist, notifier, opts.fetchImpl),
     addons,
@@ -471,6 +474,7 @@ export function buildApp(config: ServerConfig, db: Db, opts: BuildOptions = {}):
   truckModListRoutes(app, ctx);
   stardewModRoutes(app, ctx);
   extraRoutes(app, ctx);
+  guideRoutes(app, ctx);
   sourceRoutes(app, ctx);
   addonRoutes(app, ctx);
   achievementRoutes(app, ctx);

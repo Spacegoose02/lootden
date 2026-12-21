@@ -441,7 +441,8 @@ export function installSpatialNavigation(onBack: () => void): () => void {
     }
     el.click();
   };
-  const scrollBy = (dy: number) => (document.scrollingElement ?? document.documentElement).scrollBy({ top: dy });
+  // A full-screen reader (a guide) scrolls its own text; everything else scrolls the page.
+  const scrollBy = (dy: number) => (document.querySelector<HTMLElement>("[data-pad-scroll]") ?? document.scrollingElement ?? document.documentElement).scrollBy({ top: dy });
   let idle = 0;
   const poll = () => {
     frame = 0;

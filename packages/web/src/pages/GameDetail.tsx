@@ -35,6 +35,7 @@ import { RomBadge } from "../components/RomChecks";
 import { LicencesPanel } from "../components/Licences";
 import { useHelperGame } from "../helperGame";
 import { t } from "../i18n";
+import { GuidesPanel } from "../components/GameGuides";
 import { ManualAdmin, ManualsPanel, TrailerPanel } from "../components/GameManuals";
 
 /** What a game card passes along, so the page can show the cover at once while the rest loads. */
@@ -246,6 +247,7 @@ export function GameDetail() {
               {me?.user && !isAddon && <GameSessionsPanel gameId={game.id} />}
               {me?.user && !isAddon && <TagsPanel gameKey={game.id} />}
               {!isAddon && <ManualsPanel gameId={game.id} title={game.title} />}
+              {!isAddon && <GuidesPanel gameId={game.id} title={game.title} isAdmin={me?.role === "admin"} canAdd={!!me?.user} />}
               {!isAddon && <TrailerPanel gameId={game.id} title={game.title} />}
               {!isAddon && <LocalScreenshots title={m?.name ?? game.title} steamAppId={m?.steamAppId ?? null} gameId={game.id} />}
 

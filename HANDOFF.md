@@ -60,6 +60,18 @@ app's connect screen. Replacing those files and rebuilding is all it takes. The 
 theme-coloured SVG raccoon is still the fallback in `packages/web/public/logo.svg`; deleting
 `brand/logo.png` brings it back, along with the Profile option to recolour it.
 
+## Guides & links (2026-12-21, owner-approved exception to the feature freeze)
+
+A **Guides & links** panel on a game's Overview tab (`components/GameGuides.tsx`): links open
+in the browser (the desktop app's `openLink`, so the built-in browser on a handheld), written
+guides open full screen over the page, portalled to `<body>` because a panel's backdrop blur
+would trap `position: fixed`. The reader handles Esc in the capture phase and marks it handled,
+or the same press would also go back a page; the right stick scrolls any `[data-pad-scroll]`
+element before the page (`gamepad.ts`). Server: migration 50 (`game_guides`; `user_id` NULL
+means shared), `users/guides.ts`, `routes/guides.ts`, tests in `test/guides.test.ts`. Routes:
+`GET`/`POST /api/games/:id/guides`, `PATCH`/`DELETE /api/guides/:id`. Only admins add or change
+shared ones; someone else's own guide answers 404. The Rust rewrite tracks it in its PARITY.md.
+
 ## Library from the browser (0.44.8)
 
 The built-in browser hid LootDen behind it, and anything that showed LootDen's window bounced
