@@ -72,7 +72,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext) {
     }
     failures.delete(key);
     if (client) {
-      const { token } = ctx.auth.createApiToken(user.id, device || "LootDen client");
+      const { token } = ctx.auth.createDeviceToken(user.id, device === undefined ? undefined : String(device));
       return { token, user: publicUser(user) };
     }
     startSession(req, reply, user);
@@ -219,7 +219,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext) {
       throw new HttpProblem(401, "That code is wrong or has expired; get a new one on your other device");
     }
     if (client) {
-      const { token } = ctx.auth.createApiToken(user.id, String(device || "LootDen client").slice(0, 100));
+      const { token } = ctx.auth.createDeviceToken(user.id, device === undefined ? undefined : String(device));
       return { token, user: publicUser(user) };
     }
     startSession(req, reply, user);
