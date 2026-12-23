@@ -14,6 +14,11 @@ import { HttpProblem, requireAdmin, requireUser, type AppContext } from "../cont
 export const REFRESH_TICKET_HEADER = "x-lootden-ticket";
 
 /** Parses a single "bytes=start-end" range. Returns null for absent/unsupported headers, "invalid" when unsatisfiable. */
+/** A file's version for ETag and If-Range: its size and modification time, so a replaced file gets a new one. */
+export function fileEtag(size: number, mtimeMs: number): string {
+  return `"${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}"`;
+}
+
 export function parseRange(header: string | undefined, size: number): { start: number; end: number } | null | "invalid" {
   if (!header) return null;
   const m = header.match(/^bytes=(\d*)-(\d*)$/);
@@ -442,18 +447,25 @@ export function gameRoutes(app: FastifyInstance, ctx: AppContext) {
 
     const fullPath = resolveGameFile(ctx.config.gamesDir, game, file);
     let size: number;
+    let etag: string;
     try {
-      size = (await stat(fullPath)).size;
+      const s = await stat(fullPath);
+      size = s.size;
+      etag = fileEtag(s.size, s.mtimeMs);
     } catch {
       throw new HttpProblem(404, "File is gone from disk; rescan the library");
     }
 
     const fileName = file.path.split("/").pop()!;
     reply.header("Accept-Ranges", "bytes");
+    reply.header("ETag", etag);
     reply.header("Content-Type", "application/octet-stream");
     reply.header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
 
-    const range = parseRange(req.headers.range, size);
+    // If-Range: a PC resuming a download of a file that has since been replaced gets the whole
+    // new file, not the new file's tail glued onto the old one's head.
+    const ifRange = req.headers["if-range"];
+    const range = ifRange && ifRange !== etag ? null : parseRange(req.headers.range, size);
     if (range === "invalid") {
       reply.header("Content-Range", `bytes */${size}`);
       return reply.code(416).send();

@@ -292,6 +292,10 @@ lootden help
 `LOOTDEN_SERVER`, `LOOTDEN_TOKEN`, `LOOTDEN_INSTALL_DIR` and `LOOTDEN_7Z` override the
 config file (`lootden config path` shows where it is).
 
+Add `--json` to `whoami`, `list`, `info`, `installed`, `drives`, `emulators`, `saves`, `updates`,
+`stats` or `rescan` for JSON instead of text, for scripts and AI agents
+(`lootden list zelda --json`).
+
 ## AI apps (MCP)
 
 LootDen is an MCP server at `http://<server>:8080/api/mcp`, so an AI app can search the

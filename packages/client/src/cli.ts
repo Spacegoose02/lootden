@@ -54,6 +54,9 @@ Usage:
   lootden config show | path              Show settings or where they are stored
   lootden config set <key> <value>        Keys: serverUrl, apiToken, installDir, sevenZipPath, keepArchives
 
+--json prints JSON instead of text for whoami, list, info, installed, drives, emulators, saves,
+updates, stats and rescan, so scripts and AI agents don't have to read the text output.
+
 <game> is an id, a title, or part of a title.
 Environment overrides: LOOTDEN_SERVER, LOOTDEN_TOKEN, LOOTDEN_INSTALL_DIR, LOOTDEN_7Z, LOOTDEN_CONFIG (the older GM_ names still work).`;
 
@@ -67,6 +70,14 @@ function formatBytes(n: number): string {
   return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+/** Flags that never take a value, so `lootden list --json zelda` searches for zelda. */
+const SWITCHES = new Set(["--keep-archives", "--json", "--force"]);
+
+/** --json: the command's result as JSON on stdout, for scripts and AI agents, instead of text. */
+function printJson(value: unknown): void {
+  console.log(JSON.stringify(value, null, 2));
+}
+
 function parseFlags(args: string[]): { positional: string[]; flags: Record<string, string | true> } {
   const positional: string[] = [];
   const flags: Record<string, string | true> = {};
@@ -74,7 +85,7 @@ function parseFlags(args: string[]): { positional: string[]; flags: Record<strin
     const a = args[i]!;
     if (a.startsWith("--")) {
       const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("--") && a !== "--keep-archives") {
+      if (next !== undefined && !next.startsWith("--") && !SWITCHES.has(a)) {
         flags[a.slice(2)] = next;
         i++;
       } else flags[a.slice(2)] = true;
@@ -138,6 +149,7 @@ function askHidden(prompt: string): Promise<string> {
 async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   const { positional, flags } = parseFlags(rest);
+  const json = flags.json === true;
   const config = await loadConfig();
   const api = new GameServerClient(config);
 
@@ -166,11 +178,13 @@ async function main(argv: string[]): Promise<void> {
     }
     case "whoami": {
       const me = await api.me();
+      if (json) return printJson(me);
       console.log(me.user ? `${me.user.displayName} (${me.user.username}, ${me.role}${me.user.kidMode ? ", kid profile" : ""})` : `Service token (${me.role})`);
       return;
     }
     case "list": {
       const games = await api.listGames(positional.join(" ") || undefined);
+      if (json) return printJson(games);
       for (const g of games) console.log(`${g.id}  ${formatBytes(g.sizeBytes).padStart(9)}  ${g.packed ? "packed" : "      "}  ${g.title}`);
       console.log(`${games.length} game(s)`);
       return;
@@ -178,6 +192,7 @@ async function main(argv: string[]): Promise<void> {
     case "info": {
       const summary = pickGame(await api.listGames(), positional.join(" "));
       const game = await api.getGame(summary.id);
+      if (json) return printJson(game);
       console.log(`${game.title}  [${game.id}]  ${formatBytes(game.sizeBytes)}, ${game.fileCount} file(s)`);
       for (const f of game.files) console.log(`  ${formatBytes(f.size).padStart(9)}  ${f.archive ? `[${f.archive}] ` : ""}${f.path}`);
       return;
@@ -194,11 +209,13 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
     case "drives": {
+      if (json) return printJson(await listDrives());
       for (const d of await listDrives()) console.log(`${d.label.padEnd(16)} ${formatBytes(d.freeBytes).padStart(9)} free of ${formatBytes(d.totalBytes)}`);
       return;
     }
     case "installed": {
       const games = await listInstalled([config.installDir]);
+      if (json) return printJson(games);
       for (const g of games) console.log(`${g.gameId}  ${g.title}  ${g.dir}`);
       console.log(`${games.length} installed under ${config.installDir}`);
       return;
@@ -231,6 +248,7 @@ async function main(argv: string[]): Promise<void> {
         console.log(`Installed ${r.exe}`);
         return;
       }
+      if (json) return printJson({ toolsDir: toolsDir(), emulators: await emulatorOverview(toolsDir()) });
       for (const e of await emulatorOverview(toolsDir())) {
         const info = EMULATORS.find((x) => x.id === e.id)!;
         const missing = info.bios.filter((b) => b.required && !e.bios.find((x) => x.id === b.id)?.present).map((b) => b.label);
@@ -255,6 +273,7 @@ async function main(argv: string[]): Promise<void> {
       const local = installed.find((g) => g.gameId === q || g.title.toLowerCase() === q) ?? installed.find((g) => g.title.toLowerCase().includes(q));
       const gameId = local?.gameId ?? pickGame(await api.listGames(), positional.join(" ")).id;
       if (command === "saves") {
+        if (json) return printJson(await api.listSaves(gameId));
         for (const b of await api.listSaves(gameId)) console.log(`${String(b.id).padStart(5)}  ${b.createdAt}  ${formatBytes(b.size).padStart(9)}  ${b.device ?? ""}`);
         return;
       }
@@ -282,6 +301,15 @@ async function main(argv: string[]): Promise<void> {
       const q = positional.join(" ").toLowerCase();
       const titles = new Map((await api.listGames()).map((g) => [g.id, g.title]));
       const shown = addons.filter((a) => !q || a.title.toLowerCase().includes(q) || (a.baseGameId && titles.get(a.baseGameId)?.toLowerCase().includes(q)));
+      if (json) {
+        return printJson(
+          shown.map((a) => {
+            const local = installed.find((g) => g.gameId === a.baseGameId);
+            const problem = a.baseGameId && local ? updateProblem({ ...a }, local) : null;
+            return { ...a, gameTitle: a.baseGameId ? (titles.get(a.baseGameId) ?? null) : null, installedVersion: local?.version ?? null, installed: !!local, ready: !!local && !problem, problem };
+          }),
+        );
+      }
       for (const a of shown) {
         const local = installed.find((g) => g.gameId === a.baseGameId);
         const versions = a.fromVersion ? `v${a.fromVersion} -> v${a.version}` : a.version ? `v${a.version}` : "";
@@ -344,6 +372,7 @@ async function main(argv: string[]): Promise<void> {
     }
     case "stats": {
       const s = await api.stats();
+      if (json) return printJson(s);
       console.log(`${s.gameCount} games, ${formatBytes(s.totalBytes)}`);
       if (s.disk) console.log(`Server disk: ${formatBytes(s.disk.freeBytes)} free of ${formatBytes(s.disk.totalBytes)}`);
       if (s.lastScanAt) console.log(`Last scan: ${s.lastScanAt} (${s.lastScanMs} ms)`);
@@ -351,6 +380,7 @@ async function main(argv: string[]): Promise<void> {
     }
     case "rescan": {
       const s = await api.rescan();
+      if (json) return printJson(s);
       console.log(`Rescanned: ${s.gameCount} games`);
       return;
     }

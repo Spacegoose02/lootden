@@ -91,6 +91,15 @@ describe("catalog API", () => {
     assert.equal(partial.body, "456789");
     assert.equal(partial.headers["content-range"], "bytes 4-9/10");
 
+    // If-Range: the same version resumes; a replaced file comes whole.
+    const etag = String(full.headers.etag);
+    assert.match(etag, /^"[0-9a-f]+-[0-9a-f]+"$/);
+    const same = await app.inject({ url: `/api/games/${detail.id}/files/${asset.index}`, headers: { ...auth, range: "bytes=4-", "if-range": etag } });
+    assert.equal(same.statusCode, 206);
+    const replaced = await app.inject({ url: `/api/games/${detail.id}/files/${asset.index}`, headers: { ...auth, range: "bytes=4-", "if-range": '"a-1"' } });
+    assert.equal(replaced.statusCode, 200);
+    assert.equal(replaced.body, "0123456789");
+
     assert.equal((await app.inject({ url: `/api/games/${detail.id}/files/99`, headers: auth })).statusCode, 404);
     assert.equal((await app.inject({ url: "/api/games/nope", headers: auth })).statusCode, 404);
     assert.equal((await app.inject(`/api/games?token=svc`)).statusCode, 200);
@@ -145,7 +154,7 @@ describe("accounts and auth", () => {
   });
 
   it("logs in with a password, issues client tokens and blocks wrong passwords", async () => {
-    const { app, ctx } = await makeApp(root);
+    const { app, ctx, db } = await makeApp(root);
     await ctx.users.create({ username: "sam", password: "password1", displayName: "Sam" });
     const bad = await app.inject({ method: "POST", url: "/api/auth/login", payload: { username: "sam", password: "nope" } });
     assert.equal(bad.statusCode, 401);
@@ -159,6 +168,22 @@ describe("accounts and auth", () => {
     const tokens = await app.inject({ url: "/api/me/tokens", headers: { authorization: `Bearer ${token}` } });
     assert.equal(tokens.json()[0].name, "Ally");
     assert.equal((await app.inject({ url: "/api/games", headers: { authorization: "Bearer gmt_forged" } })).statusCode, 401);
+
+    // Signing in again on the same device replaces its token instead of adding one.
+    const again = await app.inject({ method: "POST", url: "/api/auth/login", payload: { username: "sam", password: "password1", client: true, device: "Ally" } });
+    const fresh = again.json<{ token: string }>().token;
+    assert.equal((await app.inject({ url: "/api/me", headers: { authorization: `Bearer ${token}` } })).statusCode, 401, "the old token is gone");
+    const other = await app.inject({ method: "POST", url: "/api/auth/login", payload: { username: "sam", password: "password1", client: true, device: "Den-PC" } });
+    const list = (await app.inject({ url: "/api/me/tokens", headers: { authorization: `Bearer ${fresh}` } })).json<Array<{ name: string }>>();
+    assert.deepEqual(list.map((t) => t.name).sort(), ["Ally", "Den-PC"]);
+
+    // Tokens nobody has used for half a year are cleaned up with old sessions.
+    const denToken = other.json<{ token: string }>().token;
+    const longAgo = new Date(Date.now() - 200 * 86400_000).toISOString();
+    db.prepare("UPDATE api_tokens SET last_used_at = ?, created_at = ? WHERE name = 'Den-PC'").run(longAgo, longAgo);
+    ctx.auth.pruneSessions();
+    assert.equal((await app.inject({ url: "/api/me", headers: { authorization: `Bearer ${denToken}` } })).statusCode, 401);
+    assert.equal((await app.inject({ url: "/api/me", headers: { authorization: `Bearer ${fresh}` } })).statusCode, 200);
     await app.close();
   });
 
