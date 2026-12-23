@@ -114,7 +114,7 @@ import { HelperService, type HelperAi } from "./helper/service.js";
 import { helperRoutes } from "./routes/helper.js";
 import { mcpRoutes } from "./routes/mcp.js";
 
-export const VERSION = "0.47.1";
+export const VERSION = "0.48.0";
 
 /** Routes reachable without signing in. */
 // The Steam sign-in callback finds its person by a one-time state value (it may land in a browser nobody is signed in to).
