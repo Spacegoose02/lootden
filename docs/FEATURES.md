@@ -208,6 +208,8 @@ and screenshots; setup is in the README, [CONFIGURATION.md](CONFIGURATION.md) an
   answer "what co-op games do we all have installed?", and offer to do things ("install Stardew
   on Timmy's PC", "make a shelf of short games", "switch on the den PC"): a button shows what
   he'll do, and nothing happens until you press it, with your own permissions.
+- **MCP server** at `/api/mcp` for AI apps such as Claude Code: search the library, a game's
+  details, the PCs, Send to PC and Wake-on-LAN, signed in with a personal API token.
 
 ## Chat, smart home and alerts
 

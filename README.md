@@ -292,6 +292,20 @@ lootden help
 `LOOTDEN_SERVER`, `LOOTDEN_TOKEN`, `LOOTDEN_INSTALL_DIR` and `LOOTDEN_7Z` override the
 config file (`lootden config path` shows where it is).
 
+## AI apps (MCP)
+
+LootDen is an MCP server at `http://<server>:8080/api/mcp`, so an AI app can search the
+library, look at a game, see which PCs are on and send a game to a PC, as you and with your
+permissions (a kid's token only sees kid-safe games). Make a token in Profile, API tokens, then,
+for Claude Code:
+
+```sh
+claude mcp add --transport http lootden http://192.168.1.10:8080/api/mcp --header "Authorization: Bearer gmt_..."
+```
+
+Other MCP apps take the same address and header. The tools are `search_library`,
+`game_details`, `household_status`, `send_to_pc` and `wake_pc`.
+
 ## Playnite
 
 See [playnite/README.md](playnite/README.md).

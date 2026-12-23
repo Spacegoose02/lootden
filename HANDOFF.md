@@ -438,6 +438,15 @@ locked file clears the read-only bit and retries instead of failing with EPERM.
   YAML `run:` for SHA256SUMS had `  #` inside the sed, which YAML read as a comment, so the
   step failed. It is a `run: |` block now. 0.21.1 is 0.21.0 plus that fix.
 
+## MCP endpoint (2026-12-23, owner-approved exception to the feature freeze)
+
+`POST /api/mcp` (`routes/mcp.ts`, `mcp/server.ts`): a stateless MCP Streamable HTTP endpoint,
+one JSON-RPC request per POST answered with JSON, no SSE or sessions. Signed in like any API
+call (a personal token as Bearer); `requirePerson`, so the service token can't use it. Tools:
+`search_library` (shared with Bandit), `game_details`, `household_status`, `send_to_pc`,
+`wake_pc`; the last two go through Bandit's `runAction`, so the same permission checks apply.
+Requests with an `Origin` from another host are refused. Tests in `test/mcp.test.ts`.
+
 ## Bandit, the AI gaming helper (0.21.0)
 
 **Library search tool (2026-12-23):** Bandit no longer gets the game library pasted into his
