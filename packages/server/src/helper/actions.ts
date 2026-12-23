@@ -17,33 +17,108 @@ export const ACTION_PROMPT = `You can also offer to do things in LootDen for the
 [[action {"type":"wake","pc":"<PC name>"}]]   switch a PC on (Wake-on-LAN)
 [[action {"type":"shelf","name":"<name>","emoji":"<one emoji>","gameIds":["<id>",...]}]]   a shelf with these games
 [[action {"type":"shelf","name":"<name>","rules":{...}}]]   a smart shelf that fills itself; rules can have genres (list), platform, tags (list), played (true/false), installed (true/false), together (true for co-op/party games), kidSafe, minRating (0-100), fromYear, toYear, addedDays, search, sort (title/added/rating/release/random), limit
-Only use game ids and PC names from the house list below. Say in words what the button will do, ask if they'd like it, and never say it's done. Offer at most one action per answer, and only when they ask for something to be done.`;
+Only use PC names from the house list below, and only game ids that search_library gave you. Say in words what the button will do, ask if they'd like it, and never say it's done. Offer at most one action per answer, and only when they ask for something to be done.`;
 
-const MAX_GAMES = 500;
+/** Most games one library search returns to the AI. */
+const MAX_RESULTS = 25;
 
-/** What the house has, for the prompt: games with ids, which PCs have them, and the PCs. */
-export function houseContext(ctx: AppContext, user: User): string {
-  const kid = user.kidMode;
+/** What the AI may ask search_library for. Every field is optional; all of them narrow the list. */
+export interface LibrarySearch {
+  query?: string;
+  genre?: string;
+  platform?: string;
+  together?: boolean;
+  installedOn?: string;
+  sort?: "title" | "added" | "release" | "rating";
+  limit?: number;
+}
+
+/** The search_library tool as the API sees it. */
+export const LIBRARY_TOOL = {
+  name: "search_library",
+  description:
+    "Searches the family's LootDen game library and returns matching games, one per line: id | title | platform | genres | release year | rating (0-100) | ways to play together | PCs it's installed on. " +
+    "Use it before recommending or offering to install a game, to find what the family actually has and the game's id. Call it with no fields for a sample of the newest games. " +
+    `Returns at most ${MAX_RESULTS} games per call and says how many matched, so narrow the search (genre, together, platform) rather than paging.`,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      query: { type: "string", description: "Words in the title, e.g. \"zelda\"" },
+      genre: { type: "string", description: "One genre, e.g. \"Racing\", \"Platform\", \"Puzzle\"" },
+      platform: { type: "string", description: "\"pc\", \"emulated\" (any console) or a console id such as \"snes\" or \"ps2\"" },
+      together: { type: "boolean", description: "true for games people can play together (co-op, split screen, party)" },
+      installedOn: { type: "string", description: "Only games installed on this PC (a name from the PC list)" },
+      sort: { type: "string", enum: ["title", "added", "release", "rating"], description: "Order; the default is newest added first" },
+      limit: { type: "integer", minimum: 1, maximum: MAX_RESULTS },
+    },
+    additionalProperties: false,
+  },
+};
+
+/** The tool's input, checked: it came from the AI, so nothing is trusted. Throws on a wrong type. */
+export function cleanLibrarySearch(raw: unknown): LibrarySearch {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("search_library takes an object");
+  const r = raw as Record<string, unknown>;
+  const out: LibrarySearch = {};
+  for (const k of ["query", "genre", "platform", "installedOn"] as const) {
+    if (r[k] === undefined || r[k] === null || r[k] === "") continue;
+    if (typeof r[k] !== "string") throw new Error(`${k} is text`);
+    out[k] = (r[k] as string).trim().slice(0, 100);
+  }
+  if (r.together !== undefined && r.together !== null) {
+    if (typeof r.together !== "boolean") throw new Error("together is true or false");
+    out.together = r.together;
+  }
+  if (r.sort !== undefined && r.sort !== null) {
+    if (!["title", "added", "release", "rating"].includes(r.sort as string)) throw new Error("sort is title, added, release or rating");
+    out.sort = r.sort as LibrarySearch["sort"];
+  }
+  if (r.limit !== undefined && r.limit !== null) {
+    const n = Number(r.limit);
+    if (!Number.isInteger(n) || n < 1) throw new Error(`limit is a whole number from 1 to ${MAX_RESULTS}`);
+    out.limit = Math.min(n, MAX_RESULTS);
+  }
+  return out;
+}
+
+/** Runs search_library for this person: kid profiles only find kid-safe games. */
+export function searchLibrary(ctx: AppContext, user: User, search: LibrarySearch): string {
   const installed = new Map<string, string[]>();
   for (const pc of ctx.presence.copiesByPc()) for (const c of pc.copies) installed.set(c.gameId, [...(installed.get(c.gameId) ?? []), pc.device]);
-  const games = ctx.library.list(kid ? { kidSafe: true } : {}).slice(0, MAX_GAMES);
-  const lines = games.map((g) => {
-    const bits = [g.id, g.title];
-    if (g.platform !== "pc") bits.push(g.platform);
-    if (g.together?.length) bits.push(`together: ${g.together.join(", ")}`);
-    const on = installed.get(g.id);
-    if (on?.length) bits.push(`installed on: ${on.join(", ")}`);
-    return bits.join(" | ");
+  const sort = search.sort ?? "added";
+  let games = ctx.library.list({
+    ...(user.kidMode ? { kidSafe: true } : {}),
+    ...(search.query ? { search: search.query } : {}),
+    ...(search.genre ? { genre: search.genre } : {}),
+    ...(search.platform ? { platform: search.platform } : {}),
+    sort,
+    order: sort === "title" ? "asc" : "desc",
   });
+  if (search.together) games = games.filter((g) => g.together?.length);
+  if (search.installedOn) {
+    const pc = search.installedOn.toLowerCase();
+    games = games.filter((g) => installed.get(g.id)?.some((d) => d.toLowerCase() === pc));
+  }
+  const shown = games.slice(0, search.limit ?? MAX_RESULTS);
+  const lines = shown.map((g) =>
+    [g.id, g.title, g.platform, g.genres.join(", ") || "-", g.releaseYear ?? "-", g.rating ?? "-", g.together?.join(", ") || "-", installed.get(g.id)?.join(", ") || "-"].join(" | "),
+  );
+  if (!games.length) return "No games in the library match that. Try fewer or broader filters.";
+  return `${games.length} game${games.length === 1 ? "" : "s"} matched${games.length > shown.length ? `, showing ${shown.length}` : ""}:\n${lines.join("\n")}`;
+}
+
+/** What the house has, for the prompt: the PCs, and how to find games (the library is a tool, not a list). */
+export function houseContext(ctx: AppContext, user: User): string {
   const pcs = ctx.presence.pcs().map((pc) => {
     const who = pc.lastUser ? `, used by ${pc.lastUser}` : "";
     const now = pc.playing[0] ? `, ${pc.playing[0].name} is playing ${pc.playing[0].title}` : "";
     return `${pc.name}: ${pc.online ? "on" : "off"}${who}${now}`;
   });
+  const count = ctx.library.list(user.kidMode ? { kidSafe: true } : {}).length;
   return [
     ACTION_PROMPT,
     `The family's PCs:\n${pcs.join("\n") || "(none yet: the LootDen app hasn't run on any PC)"}`,
-    `The game library (id | title | platform | ways to play together | PCs it's installed on)${games.length === MAX_GAMES ? `, the first ${MAX_GAMES}` : ""}:\n${lines.join("\n") || "(empty)"}`,
+    `The game library has ${count} game${count === 1 ? "" : "s"}. Use search_library to see what's in it before you recommend, name or offer to install one of the family's games.`,
   ].join("\n\n");
 }
 
