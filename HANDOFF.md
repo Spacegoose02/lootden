@@ -1,6 +1,7 @@
 # LootDen handoff
 
-Where the project stands and how to pick it up. The [README](README.md) covers what LootDen
+Where the project stands and how to pick it up. Agents: start with [CLAUDE.md](CLAUDE.md), the
+short version; search this file for the feature you're working on rather than reading it whole. The [README](README.md) covers what LootDen
 does and how to run it; this file is for whoever works on it next.
 
 ## What it is
