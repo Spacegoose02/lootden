@@ -13,6 +13,8 @@ import { listGameFiles } from "./verify.js";
 
 export const PEER_PORT = 47631;
 const PREFIX = "/lootden-peer/v1/games/";
+/** How long a game's file list is reused for file requests (a copy asks for the list again at its start). */
+const LIST_TTL_MS = 10 * 60_000;
 
 /** Checks a ticket the server signed for this PC: the right game, not expired, untouched. */
 export function checkTicket(ticket: string, key: string, gameId: string, now = Date.now()): boolean {
@@ -48,6 +50,11 @@ export interface PeerShareOptions {
 export class PeerShare {
   private server: Server | null = null;
   private active = 0;
+  /**
+   * Each game's file list, kept while another PC copies it. Building the list stats every file,
+   * so doing it for every file request made a copy of an N-file game cost N² stats.
+   */
+  private readonly lists = new Map<string, { at: number; files: Map<string, { path: string; size: number }> }>();
 
   constructor(private readonly opts: PeerShareOptions) {}
 
@@ -87,15 +94,15 @@ export class PeerShare {
     if (!key || !checkTicket(url.searchParams.get("t") ?? "", key, gameId)) return this.fail(res, 403, "That ticket isn't for this game, or it's expired");
     const dir = await this.opts.gameDir(gameId);
     if (!dir) return this.fail(res, 404, "That game isn't installed here any more");
-    // Only files that are still there: a damaged install shares what it has, and the copying PC checks sizes.
-    const files = (await listGameFiles(dir)).filter((f) => f.size >= 0);
     if (what === "files") {
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ files: files.map((f) => ({ path: f.path, size: f.size })) }));
+      // A copy starts here, so the list is always made fresh.
+      const files = await this.fileList(dir, true);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ files: [...files.values()] }));
       return;
     }
     if (what !== "file") return this.fail(res, 404, "Not found");
     const rel = url.searchParams.get("p") ?? "";
-    const entry = files.find((f) => f.path === rel);
+    const entry = (await this.fileList(dir, false)).get(rel) ?? (await this.fileList(dir, true)).get(rel);
     if (!entry) return this.fail(res, 404, "Not one of the game's files");
     const full = path.resolve(dir, ...rel.split("/"));
     if (!full.startsWith(path.resolve(dir) + path.sep)) return this.fail(res, 403, "Refusing that path");
@@ -122,6 +129,17 @@ export class PeerShare {
       stream.destroy();
     };
     res.once("close", done);
+  }
+
+  /** The game's files that are still there: a damaged install shares what it has, and the copying PC checks sizes. */
+  private async fileList(dir: string, fresh: boolean): Promise<Map<string, { path: string; size: number }>> {
+    const at = Date.now();
+    for (const [k, v] of this.lists) if (at - v.at > LIST_TTL_MS) this.lists.delete(k);
+    const cached = this.lists.get(dir);
+    if (cached && !fresh) return cached.files;
+    const files = new Map((await listGameFiles(dir)).filter((f) => f.size >= 0).map((f) => [f.path, { path: f.path, size: f.size }]));
+    this.lists.set(dir, { at, files });
+    return files;
   }
 
   /** Copies going to other PCs right now. */

@@ -7,6 +7,8 @@ import { newSecret, safeEqual, sha256 } from "./crypto.js";
 
 export const SESSION_COOKIE = "gm_session";
 const SESSION_DAYS = 30;
+/** API tokens nobody has used for this long are removed (a lost PC's, or one replaced long ago). */
+export const TOKEN_IDLE_DAYS = 180;
 
 export interface Principal {
   /** null for the GM_API_TOKEN service token. */
@@ -75,6 +77,8 @@ export class AuthService {
 
   pruneSessions(): void {
     this.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now());
+    const idle = new Date(Date.now() - TOKEN_IDLE_DAYS * 86400_000).toISOString();
+    this.db.prepare("DELETE FROM api_tokens WHERE COALESCE(last_used_at, created_at) < ?").run(idle);
   }
 
   // ---- API tokens (clients, scripts) ------------------------------------
@@ -85,6 +89,18 @@ export class AuthService {
       .prepare("INSERT INTO api_tokens (user_id, name, token_hash, created_at) VALUES (?, ?, ?, ?)")
       .run(userId, name.trim().slice(0, 100) || "token", sha256(token), now());
     return { id: Number(r.lastInsertRowid), token };
+  }
+
+  /**
+   * A token for an app signing in on a device. Signing in again on the same device replaces that
+   * device's earlier token, so a PC that signs in now and then doesn't pile up live tokens.
+   * Without a device name nothing is replaced.
+   */
+  createDeviceToken(userId: number, device: string | undefined): { id: number; token: string } {
+    const name = String(device ?? "").trim().slice(0, 100);
+    const made = this.createApiToken(userId, name || "LootDen client");
+    if (name) this.db.prepare("DELETE FROM api_tokens WHERE user_id = ? AND name = ? AND id != ?").run(userId, name, made.id);
+    return made;
   }
 
   revokeApiToken(userId: number, id: number): boolean {

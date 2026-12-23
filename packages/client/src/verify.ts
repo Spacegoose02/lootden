@@ -187,6 +187,7 @@ export async function repairGame(api: GameServerClient, gameId: string, gameDir:
       const dest = inside(f.path);
       await rm(dest, { force: true });
       await rm(`${dest}.part`, { force: true });
+      await rm(`${dest}.part.etag`, { force: true });
       opts.onProgress?.(`Downloading ${f.path}`, 0, f.size);
       await downloadFile({ url: api.fileUrl(game.id, f.index), headers: api.headers(), dest, expectedSize: f.size, signal: opts.signal, limiter: opts.limiter, onProgress: (r, t) => opts.onProgress?.(`Downloading ${f.path}`, r, t) });
       n++;
