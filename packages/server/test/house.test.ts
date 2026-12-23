@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { after, before, describe, it } from "node:test";
 import type { PresenceAnswer, StreamHost } from "@lootden/shared";
-import { cleanAction, houseContext } from "../src/helper/actions.js";
+import { cleanAction, cleanLibrarySearch, houseContext, searchLibrary } from "../src/helper/actions.js";
 import type { HelperAi } from "../src/helper/service.js";
 import { makeApp, makeLibrary, offlineFetch, sessionCookie } from "./helpers.js";
 
@@ -160,8 +160,10 @@ describe("Pausing, alerts and Discord", () => {
 describe("Bandit actions and streaming", () => {
   it("offers actions that only run when asked, as the person", async () => {
     const seen: string[] = [];
+    const searches: string[] = [];
     const ai: HelperAi = async function* (p) {
       seen.push(p.context);
+      if (p.library) searches.push(p.library({ query: game.title }));
       yield { text: 'Sure! [[action {"type":"wake","pc":"DEN"}]]' };
       yield { model: "claude-haiku-5-5", usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0 } };
     };
@@ -177,7 +179,8 @@ describe("Bandit actions and streaming", () => {
     const answer = await app.inject({ method: "POST", url: "/api/helper/chat", headers: admin.headers, payload: { messages: [{ role: "user", content: "Switch on the den PC" }] } });
     assert.match(answer.body, /\[\[action/);
     assert.match(seen[0]!, /DEN: on, used by Mom/);
-    assert.match(seen[0]!, new RegExp(`${game.id} \\| ${game.title}`));
+    // The library comes from the search tool, with where each game is installed.
+    assert.match(searches[0]!, new RegExp(`${game.id} \\| ${game.title} \\|.*\\| DEN$`, "m"));
 
     assert.throws(() => cleanAction({ type: "format-disk" }), /can't do that/);
     assert.throws(() => cleanAction({ type: "shelf", name: "x" }), /games or rules/);
@@ -203,6 +206,18 @@ describe("Bandit actions and streaming", () => {
     assert.deepEqual(shelves.find((s) => s.name === "Weekend picks")!.games.map((g) => g.id), [game.id]);
 
     assert.ok(houseContext(ctx, (await ctx.users.byId(kid.id))!).includes("KIDS"));
+
+    // The library is searched with a tool, not pasted into the prompt.
+    const house = houseContext(ctx, (await ctx.users.byId(admin.id))!);
+    assert.ok(!house.includes(game.id), "no game list in the prompt");
+    assert.match(house, /search_library/);
+    const adminUser = (await ctx.users.byId(admin.id))!;
+    const found = searchLibrary(ctx, adminUser, cleanLibrarySearch({ query: game.title }));
+    assert.ok(found.includes(`${game.id} | ${game.title}`), found);
+    assert.match(searchLibrary(ctx, adminUser, cleanLibrarySearch({ query: "no such game anywhere" })), /No games/);
+    assert.match(searchLibrary(ctx, adminUser, cleanLibrarySearch({ limit: 1 })), /showing 1|1 game matched/);
+    assert.throws(() => cleanLibrarySearch({ together: "yes" }), /true or false/);
+    assert.throws(() => cleanLibrarySearch("zelda"), /object/);
   });
 
   it("streams from the free PC first, and wakes one that's off", async () => {

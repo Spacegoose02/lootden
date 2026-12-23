@@ -441,6 +441,13 @@ locked file clears the read-only bit and retries instead of failing with EPERM.
 
 ## Bandit, the AI gaming helper (0.21.0)
 
+**Library search tool (2026-12-23):** Bandit no longer gets the game library pasted into his
+prompt (it was capped at 500 games, so bigger libraries were cut off). He has a
+`search_library` tool (`helper/actions.ts`: `LIBRARY_TOOL`, `cleanLibrarySearch`,
+`searchLibrary`) that the server runs inside the answer's loop (`makeAnthropicAi`, up to 4
+rounds); kid profiles only find kid-safe games. The prompt keeps the PCs and the library's size.
+Offers to act still use the `[[action ...]]` line and the button.
+
 A chat in the corner of every page (X on a controller) that helps with the game on screen.
 Shared rules and types are in `packages/shared/src/helper.ts`; the server side is
 `src/helper/service.ts` (`HelperService`) and `routes/helper.ts`; tests in

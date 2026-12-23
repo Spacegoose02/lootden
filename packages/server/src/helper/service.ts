@@ -26,6 +26,7 @@ import {
 } from "@lootden/shared";
 import type { Vault } from "../auth/vault.js";
 import { json, now, type Db } from "../db/database.js";
+import { LIBRARY_TOOL } from "./actions.js";
 
 /** What the AI is asked: the system prompt split into its fixed part and this chat's part, and the chat so far. */
 export interface HelperPrompt {
@@ -40,6 +41,8 @@ export interface HelperPrompt {
   web: { tools: "dynamic" | "basic"; maxSearches: number; allowedDomains: string[] | null; showSources: boolean } | null;
   /** An opaque id for the person, so the provider can spot abuse without knowing who it is. */
   userRef: string;
+  /** Runs the search_library tool for this person (its raw input from the AI); absent where there's no library to search. Throws on bad input. */
+  library?: (input: unknown) => string;
 }
 
 /** Pieces of the answer's text, then once at the end what it used (the model that answered and its tokens). */
@@ -95,6 +98,8 @@ const KID_PROMPT = `This player is a child using a kid profile. Be extra kind, e
 
 /** Most times one answer resumes after the API pauses a long search (pause_turn). */
 const MAX_RESUMES = 3;
+/** Most rounds of library searches in one answer, so a confused model can't loop on our tools. */
+const MAX_TOOL_ROUNDS = 4;
 
 /** The web tools for this request: the newer ones (which filter what they read) where the model takes them. */
 function webTools(web: NonNullable<HelperPrompt["web"]>): Anthropic.Beta.BetaToolUnion[] {
@@ -121,7 +126,11 @@ export const makeAnthropicAi = (options: { baseURL?: string } = {}): HelperAi =>
     const sources = new Map<string, string>();
     let model = p.model;
     let wrote = false;
-    for (let turn = 0; ; turn++) {
+    // The library is a tool rather than a list in the prompt, so a big library fits and each answer reads only what it needs.
+    const tools: Anthropic.Beta.BetaToolUnion[] = [...(p.web ? webTools(p.web) : []), ...(p.library ? [{ ...LIBRARY_TOOL, eager_input_streaming: true }] : [])];
+    let resumes = 0;
+    let toolRounds = 0;
+    for (;;) {
       const stream = client.beta.messages.stream(
         {
           model: p.model,
@@ -136,7 +145,7 @@ export const makeAnthropicAi = (options: { baseURL?: string } = {}): HelperAi =>
             { type: "text", text: p.system },
             { type: "text", text: p.context },
           ],
-          ...(p.web ? { tools: webTools(p.web) } : {}),
+          ...(tools.length ? { tools } : {}),
           messages,
           metadata: { user_id: p.userRef },
         },
@@ -163,12 +172,34 @@ export const makeAnthropicAi = (options: { baseURL?: string } = {}): HelperAi =>
       total.cacheWrite += u.cache_creation_input_tokens ?? 0;
       total.searches! += u.server_tool_use?.web_search_requests ?? 0;
       // A long search can pause the turn; sending it back as it is lets the API carry on where it stopped.
-      if (final.stop_reason === "pause_turn" && turn < MAX_RESUMES) {
+      if (final.stop_reason === "pause_turn" && resumes < MAX_RESUMES) {
+        resumes++;
         messages.push({ role: "assistant", content: final.content });
         continue;
       }
+      // Library searches run here; every result goes back in one message, then the answer carries on.
+      if (final.stop_reason === "tool_use" && toolRounds < MAX_TOOL_ROUNDS) {
+        toolRounds++;
+        messages.push({ role: "assistant", content: final.content });
+        const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+        for (const block of final.content) {
+          if (block.type !== "tool_use") continue;
+          let content: string;
+          let isError = false;
+          try {
+            if (block.name !== LIBRARY_TOOL.name || !p.library) throw new Error(`There is no tool called ${block.name}`);
+            content = p.library(block.input);
+          } catch (err) {
+            content = (err as Error).message;
+            isError = true;
+          }
+          results.push({ type: "tool_result", tool_use_id: block.id, content, ...(isError ? { is_error: true } : {}) });
+        }
+        messages.push({ role: "user", content: results });
+        continue;
+      }
       if (final.stop_reason === "refusal") yield { text: "\n\nSorry, I can't help with that one. Ask me something else about your games!" };
-      else if (final.stop_reason === "max_tokens" || final.stop_reason === "pause_turn") yield { text: "…" };
+      else if (final.stop_reason === "max_tokens" || final.stop_reason === "pause_turn" || final.stop_reason === "tool_use") yield { text: "…" };
       break;
     }
     if (p.web?.showSources && sources.size)
@@ -449,7 +480,7 @@ export class HelperService {
    * left today, and the month's budget isn't used up, before anything is sent to the provider.
    * What the answer used is added to the person's tally when it finishes.
    */
-  async chat(user: User, history: unknown, game: HelperGameContext | null, signal: AbortSignal, opts: { kidSafe?: boolean; house?: string } = {}): Promise<AsyncIterable<string>> {
+  async chat(user: User, history: unknown, game: HelperGameContext | null, signal: AbortSignal, opts: { kidSafe?: boolean; house?: string; library?: (input: unknown) => string } = {}): Promise<AsyncIterable<string>> {
     const st = this.status(user);
     if (!st.configured) throw new HelperProblem(503, `${HELPER_NAME} isn't set up on this server yet. An admin can add an AI key in Settings.`);
     if (!st.allowed) throw new HelperProblem(403, user.kidMode ? `Ask a grown-up to switch ${HELPER_NAME} on for you.` : `An admin has switched ${HELPER_NAME} off for you.`);
@@ -474,6 +505,7 @@ export class HelperService {
         messages,
         web: this.webFor(asked, s),
         userRef: `lootden-${user.id}`,
+        ...(opts.library ? { library: opts.library } : {}),
       },
       signal,
     );

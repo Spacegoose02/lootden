@@ -293,4 +293,86 @@ describe("Bandit, the AI helper", () => {
     assert.deepEqual(bodies[1]!.messages.map((m: { role: string }) => m.role), ["user", "assistant"]);
     assert.equal(bodies[1]!.messages[1].content[1].type, "server_tool_use");
   });
+
+  it("searches the library with a tool instead of a list in the prompt, and returns every result in one message", async () => {
+    const bodies: Array<Record<string, any>> = [];
+    const sse = (events: Array<Record<string, unknown>>) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+    const usage = { input_tokens: 300, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    const server = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const body = JSON.parse(raw);
+        bodies.push(body);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const message = (content: Array<Record<string, unknown>>, stop: string) => [
+          { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 1 } } },
+          ...content,
+          { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage },
+          { type: "message_stop" },
+        ];
+        const toolUse = (index: number, id: string, json: string) => [
+          { type: "content_block_start", index, content_block: { type: "tool_use", id, name: "search_library", input: {} } },
+          { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: json } },
+          { type: "content_block_stop", index },
+        ];
+        if (bodies.length === 1)
+          res.end(sse(message([...toolUse(0, "toolu_1", '{"genre":"Racing","together":true}'), ...toolUse(1, "toolu_2", '{"limit":"lots"}')], "tool_use")));
+        else
+          res.end(
+            sse(
+              message(
+                [
+                  { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+                  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Try Kart Party!" } },
+                  { type: "content_block_stop", index: 0 },
+                ],
+                "end_turn",
+              ),
+            ),
+          );
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const ai = makeAnthropicAi({ baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+    const asked: unknown[] = [];
+    const pieces: HelperPiece[] = [];
+    for await (const piece of ai(
+      {
+        apiKey: "sk-ant-test-0123456789abcdefghij",
+        model: "claude-sonnet-5-5",
+        effort: "low",
+        maxTokens: 6000,
+        system: "s",
+        context: "c",
+        messages: [{ role: "user", content: "Something to race together?" }],
+        web: null,
+        userRef: "lootden-1",
+        library: (input) => {
+          asked.push(input);
+          if (typeof (input as { limit?: unknown }).limit === "string") throw new Error("limit is a whole number from 1 to 25");
+          return "1 game matched:\nkart1 | Kart Party | pc | Racing | 2024 | 80 | split screen | DEN";
+        },
+      },
+      new AbortController().signal,
+    ))
+      pieces.push(piece);
+    server.close();
+
+    assert.equal(pieces.map((p) => ("text" in p ? p.text : "")).join(""), "Try Kart Party!");
+    assert.deepEqual(bodies[0]!.tools.map((t: { name: string }) => t.name), ["search_library"]);
+    assert.deepEqual(asked[0], { genre: "Racing", together: true });
+    assert.equal(bodies.length, 2);
+    const results = bodies[1]!.messages[2];
+    assert.equal(results.role, "user");
+    assert.deepEqual(
+      results.content.map((c: { type: string; tool_use_id: string; is_error?: boolean }) => [c.type, c.tool_use_id, c.is_error ?? false]),
+      [
+        ["tool_result", "toolu_1", false],
+        ["tool_result", "toolu_2", true],
+      ],
+      "both results, in one message, the bad input marked as an error",
+    );
+    assert.match(results.content[0].content, /Kart Party/);
+  });
 });

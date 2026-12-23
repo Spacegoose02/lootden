@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { FastifyInstance } from "fastify";
 import { HELPER_NAME, type HelperChatRequest, type HelperSettings } from "@lootden/shared";
 import { HttpProblem, requireAdmin, requirePerson, requireUser, type AppContext } from "../context.js";
-import { cleanAction, houseContext, runAction } from "../helper/actions.js";
+import { cleanAction, cleanLibrarySearch, houseContext, runAction, searchLibrary } from "../helper/actions.js";
 import { HelperProblem, type HelperGameContext } from "../helper/service.js";
 
 /** Bandit, the AI gaming helper: admin settings, who may use him, and the chat itself. */
@@ -70,7 +70,7 @@ export function helperRoutes(app: FastifyInstance, ctx: AppContext) {
     reply.raw.on("close", () => {
       if (!reply.raw.writableFinished) abort.abort();
     });
-    const answer = await ctx.helper.chat(me, req.body?.messages, game, abort.signal, { house: houseContext(ctx, me) }).catch((err: unknown) => {
+    const answer = await ctx.helper.chat(me, req.body?.messages, game, abort.signal, { house: houseContext(ctx, me), library: (input) => searchLibrary(ctx, me, cleanLibrarySearch(input)) }).catch((err: unknown) => {
       throw err instanceof HelperProblem ? new HttpProblem(err.status, err.message) : err;
     });
     const it = answer[Symbol.asyncIterator]();
