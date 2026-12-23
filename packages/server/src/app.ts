@@ -112,6 +112,7 @@ import { DlcShare } from "./catalog/dlcshare.js";
 import { ShelfStore } from "./users/shelves.js";
 import { HelperService, type HelperAi } from "./helper/service.js";
 import { helperRoutes } from "./routes/helper.js";
+import { mcpRoutes } from "./routes/mcp.js";
 
 export const VERSION = "0.47.1";
 
@@ -491,6 +492,7 @@ export function buildApp(config: ServerConfig, db: Db, opts: BuildOptions = {}):
   gameNightRoutes(app, ctx);
   screenshotRoutes(app, ctx);
   helperRoutes(app, ctx);
+  mcpRoutes(app, ctx, VERSION);
   chatRoutes(app, ctx);
 
   // TabStationToo for PS2 games in the browser, cross-origin isolated, unless an admin switched it off.

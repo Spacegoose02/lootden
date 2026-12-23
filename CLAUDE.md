@@ -30,7 +30,7 @@ don't read it whole). What LootDen does: [docs/FEATURES.md](docs/FEATURES.md).
 | Package | What's in it |
 | --- | --- |
 | `packages/shared` | Types and rules both sides use: platforms, emulators, update/DLC detection |
-| `packages/server` | Fastify API. `src/app.ts` wires everything; `src/routes/*.ts` the API; `src/catalog` the games-folder scanner; `src/metadata` IGDB/Steam/etc.; `src/auth` sign-in; `src/helper` Bandit (the AI helper) |
+| `packages/server` | Fastify API. `src/app.ts` wires everything; `src/routes/*.ts` the API; `src/catalog` the games-folder scanner; `src/metadata` IGDB/Steam/etc.; `src/auth` sign-in; `src/helper` Bandit (the AI helper); `src/mcp` the MCP endpoint for AI apps |
 | `packages/client` | Download, unpack, install, play; shared by the desktop app and the `lootden` CLI (`src/cli.ts`) |
 | `packages/web` | React UI. `gamepad.ts` is all controller and arrow-key navigation, `theme.ts` the themes, `api.ts` every API call |
 | `packages/desktop` | Electron app: `main.ts` (windows, tray, IPC), `preload.ts` (the `window.lootden` bridge) |
